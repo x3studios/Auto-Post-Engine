@@ -1,5 +1,5 @@
 """
-Auto Post Engine - v0.01 Windows 11 Native UI
+Auto Post Engine - v0.0.1 Windows 11 Native UI
 Complete WinUI 3 implementation with Mica backdrop, Fluent Design System,
 and authentic Windows 11 animations and styling.
 """
@@ -34,7 +34,7 @@ try:
 except ImportError:
     MICA_AVAILABLE = False
 
-APP_VERSION = "0.01"
+APP_VERSION = "0.0.1"
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 CONFIG_PATH = os.path.join(ROOT_DIR, "config.json")
 
