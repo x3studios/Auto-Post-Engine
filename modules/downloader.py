@@ -5,8 +5,7 @@ import time
 class VideoDownloader:
     def __init__(self, output_dir="downloads"):
         self.output_dir = output_dir
-        if not os.path.exists(output_dir):
-            os.makedirs(output_dir)
+        os.makedirs(output_dir, exist_ok=True)
         self.last_error = None
         self.last_title = None
 
@@ -35,52 +34,70 @@ class VideoDownloader:
             elif d['status'] == 'finished':
                 progress_callback(None, "Download finished, converting...")
 
-        ffmpeg_path = os.path.join(os.path.dirname(__file__), '..', 'bin')
-        
+        ffmpeg_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'bin'))
+
         # Enforce temp directory
         temp_dir = os.path.join(self.output_dir, "temp")
-        if not os.path.exists(temp_dir):
-            os.makedirs(temp_dir)
-            
+        os.makedirs(temp_dir, exist_ok=True)
+
         ydl_opts = {
-            'outtmpl': os.path.join(temp_dir, '%(title)s.%(ext)s'),
+            'outtmpl': os.path.join(temp_dir, '%(title).150B.%(ext)s'),
             'format': 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best',
             'merge_output_format': 'mp4',
             'noplaylist': True,
             'quiet': True,
             'no_warnings': True,
             'no_color': True,
+            'retries': 3,
+            'fragment_retries': 3,
             'progress_hooks': [progress_hook],
-            'ffmpeg_location': ffmpeg_path,
             'postprocessors': [{
                 'key': 'FFmpegVideoConvertor',
                 'preferedformat': 'mp4',
             }],
         }
-        
+        if os.path.isdir(ffmpeg_path):
+            ydl_opts['ffmpeg_location'] = ffmpeg_path
+
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(url, download=True)
+                if not info:
+                    self.last_error = "Could not extract video info."
+                    return None
+
                 filename = ydl.prepare_filename(info)
-                
-                # Handle merged format filename
+
+                # Handle merged / converted format filename
                 if not os.path.exists(filename):
-                    # Try with .mp4 extension
                     base = os.path.splitext(filename)[0]
-                    if os.path.exists(base + '.mp4'):
-                        filename = base + '.mp4'
-                
+                    for ext in ('.mp4', '.mkv', '.webm'):
+                        if os.path.exists(base + ext):
+                            filename = base + ext
+                            break
+
+                if not os.path.exists(filename):
+                    # Look inside temp dir for the produced file
+                    matches = [
+                        os.path.join(temp_dir, f)
+                        for f in os.listdir(temp_dir)
+                        if os.path.splitext(f)[0] == os.path.splitext(os.path.basename(filename))[0]
+                    ]
+                    if matches:
+                        filename = matches[0]
+
                 # Move from temp to main output_dir
-                if os.path.exists(filename):
-                    final_name = os.path.join(self.output_dir, os.path.basename(filename))
-                    if os.path.exists(final_name):
-                        os.remove(final_name) # Overwrite if exists
-                    os.rename(filename, final_name)
-                    filename = final_name
+                if not os.path.exists(filename):
+                    self.last_error = "Download finished but file was not found."
+                    return None
+
+                final_name = os.path.join(self.output_dir, os.path.basename(filename))
+                os.replace(filename, final_name)
+                filename = final_name
 
                 self.last_title = info.get('title', 'Untitled')
                 return filename
-                
+
         except yt_dlp.utils.DownloadError as e:
             self.last_error = f"Download error: {str(e)}"
             return None

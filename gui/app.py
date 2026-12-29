@@ -1,5 +1,5 @@
 """
-Auto Post Engine - v3.0 Windows 11 Native UI
+Auto Post Engine - v0.01 Windows 11 Native UI
 Complete WinUI 3 implementation with Mica backdrop, Fluent Design System,
 and authentic Windows 11 animations and styling.
 """
@@ -15,19 +15,16 @@ import logging
 import zipfile
 import datetime
 from PySide6.QtCore import (
-    Qt, Signal, QObject, QPropertyAnimation, QEasingCurve, Property, 
-    QPoint, QRect, QTimer, QSize, QParallelAnimationGroup, QSequentialAnimationGroup
+    Qt, Signal, QPropertyAnimation, QEasingCurve, Property, QPoint, QRect
 )
 from PySide6.QtGui import (
-    QPainter, QColor, QPen, QIcon, QTextCursor, QFont, QFontDatabase,
-    QPainterPath, QBrush, QLinearGradient, QPalette
+    QPainter, QColor, QPen, QIcon, QTextCursor, QFont, QPalette
 )
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QLabel, QPushButton, QLineEdit, QComboBox, QFrame, QTextEdit,
-    QScrollArea, QListWidget, QListWidgetItem, QMessageBox, QSizePolicy, 
-    QStackedWidget, QGraphicsOpacityEffect, QSpinBox, QAbstractItemView,
-    QStyle, QStyleOption
+    QLabel, QPushButton, QLineEdit, QFrame, QTextEdit,
+    QScrollArea, QListWidget, QMessageBox, QStackedWidget,
+    QGraphicsOpacityEffect
 )
 
 # Mica import
@@ -37,7 +34,11 @@ try:
 except ImportError:
     MICA_AVAILABLE = False
 
-sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
+APP_VERSION = "0.01"
+ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+CONFIG_PATH = os.path.join(ROOT_DIR, "config.json")
+
+sys.path.append(ROOT_DIR)
 from modules.downloader import VideoDownloader
 from modules.processor import VideoProcessor
 from modules.uploader import TikTokUploader
@@ -48,8 +49,8 @@ from modules.state_manager import StateManager
 # LOGGING & MAINTENANCE
 # ══════════════════════════════════════════════════════════════════════════════
 
-LOG_DIR = os.path.join(os.path.dirname(__file__), '..', 'logs')
-if not os.path.exists(LOG_DIR): os.makedirs(LOG_DIR)
+LOG_DIR = os.path.join(ROOT_DIR, 'logs')
+os.makedirs(LOG_DIR, exist_ok=True)
 
 def rotate_logs():
     now = time.time()
@@ -66,28 +67,36 @@ rotate_logs()
 log_file = os.path.join(LOG_DIR, f"session_{datetime.datetime.now().strftime('%Y-%m-%d')}.txt")
 logging.basicConfig(filename=log_file, level=logging.INFO, format='%(asctime)s | %(levelname)s | %(message)s')
 
-def wipe_temp():
-    now = time.time()
-    temp_dl = os.path.join(os.path.dirname(__file__), '..', 'downloads', 'temp')
-    if os.path.exists(temp_dl):
-        for f in glob.glob(os.path.join(temp_dl, "*")):
-            if os.path.getmtime(f) < now - (12 * 3600):
-                try: os.remove(f)
-                except: pass
-    
-    main_dl = os.path.join(os.path.dirname(__file__), '..', 'downloads')
-    for f in glob.glob(os.path.join(main_dl, "*.mp4")):
-         if os.path.getmtime(f) < now - (12 * 3600):
-              try: os.remove(f)
-              except: pass
+def _safe_remove_old(paths, cutoff):
+    for f in paths:
+        try:
+            if os.path.isfile(f) and os.path.getmtime(f) < cutoff:
+                os.remove(f)
+        except Exception:
+            pass
 
-    sys_temp = os.environ.get('TEMP')
+
+def wipe_temp():
+    cutoff = time.time() - (12 * 3600)
+    temp_dl = os.path.join(ROOT_DIR, 'downloads', 'temp')
+    if os.path.isdir(temp_dl):
+        _safe_remove_old(glob.glob(os.path.join(temp_dl, "*")), cutoff)
+
+    main_dl = os.path.join(ROOT_DIR, 'downloads')
+    _safe_remove_old(glob.glob(os.path.join(main_dl, "*.mp4")), cutoff)
+
+    sys_temp = os.environ.get('TEMP') or os.environ.get('TMP')
     if sys_temp:
+        candidates = []
         for pattern in ["ffmpeg-*", "tmp*.mp4", "tmp*.mp3"]:
-            for f in glob.glob(os.path.join(sys_temp, pattern)):
-                try: os.remove(f)
-                except: pass
-wipe_temp()
+            candidates.extend(glob.glob(os.path.join(sys_temp, pattern)))
+        _safe_remove_old(candidates, cutoff)
+
+
+try:
+    wipe_temp()
+except Exception:
+    pass
 
 # ══════════════════════════════════════════════════════════════════════════════
 # WINDOWS 11 WINUI 3 COLOR SYSTEM (DARK THEME)
@@ -753,7 +762,7 @@ class Win11ComboBox(QPushButton):
         self.setStyleSheet(f"""
             QPushButton {{
                 background: {WinUI.FILL_CONTROL_DEFAULT};
-                border: 1px solid {WinUI.STROKE_CONTROL};
+                border: 1px solid {WinUI.STROKE_CONTROL_DEFAULT};
                 border-bottom: 1px solid {WinUI.STROKE_CONTROL_STRONG};
                 border-radius: {WinUI.CONTROL_CORNER_RADIUS}px;
                 color: {WinUI.TEXT_PRIMARY};
@@ -782,7 +791,7 @@ class Win11ComboBox(QPushButton):
         
         # Draw chevron
         p.setFont(QFont('Segoe Fluent Icons', 10))
-        p.setPen(QColor(WinUI.TEXT_SECONDARY))
+        p.setPen(QColor(255, 255, 255, int(255 * 0.786)))
         chevron_rect = QRect(self.width() - 28, 0, 20, self.height())
         p.drawText(chevron_rect, Qt.AlignCenter, FluentIcons.CHEVRON_DOWN)
     
@@ -846,7 +855,7 @@ class Win11Flyout(QFrame):
         
         # Background - solid color
         p.setBrush(QColor(WinUI.BG_SOLID_TERTIARY))
-        p.setPen(QPen(QColor(WinUI.STROKE_CONTROL), 1))
+        p.setPen(QPen(QColor(255, 255, 255, int(255 * 0.0698)), 1))
         p.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), WinUI.OVERLAY_CORNER_RADIUS, WinUI.OVERLAY_CORNER_RADIUS)
     
     def show_at(self, pos, width):
@@ -1114,7 +1123,7 @@ class Win11HeroCard(QFrame):
         self._title.setStyleSheet(f"color: {WinUI.TEXT_PRIMARY}; font-size: 16px; font-weight: 600; background: transparent;")
         info_layout.addWidget(self._title)
         
-        self._subtitle = QLabel("v3.0 • Windows 11 Native")
+        self._subtitle = QLabel(f"v{APP_VERSION} • Windows 11 Native")
         self._subtitle.setStyleSheet(f"color: {WinUI.TEXT_SECONDARY}; font-size: 12px; background: transparent;")
         info_layout.addWidget(self._subtitle)
         
@@ -1142,6 +1151,7 @@ class Win11HeroCard(QFrame):
 class MainWindow(QMainWindow):
     log_signal = Signal(dict)
     status_signal = Signal(dict)
+    batch_done = Signal()
     
     def __init__(self):
         super().__init__()
@@ -1182,17 +1192,19 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(get_stylesheet(mica_enabled=self._mica_enabled))
         
         # Initialize modules
-        self.downloader = VideoDownloader()
-        self.processor = VideoProcessor()
+        self.downloader = VideoDownloader(os.path.join(ROOT_DIR, "downloads"))
+        self.processor = VideoProcessor(os.path.join(ROOT_DIR, "processed"))
         self.uploader = TikTokUploader()
-        self.db = HistoryManager()
-        self.state = StateManager()
+        self.db = HistoryManager(os.path.join(ROOT_DIR, "history.db"))
+        self.state = StateManager(os.path.join(ROOT_DIR, "recovery.json"))
         self.running = False
         self.paused = False
-        
+        self._worker = None
+
         # Connect signals
         self.log_signal.connect(self._log_handler, Qt.QueuedConnection)
         self.status_signal.connect(self._status_handler, Qt.QueuedConnection)
+        self.batch_done.connect(self._on_batch_done, Qt.QueuedConnection)
         
         # Build UI
         self._build_ui()
@@ -1310,11 +1322,16 @@ class MainWindow(QMainWindow):
         root_layout.addWidget(self.content_stack, 1)
     
     def _navigate(self, index, animate=True):
-        if self.content_stack.currentIndex() == index and self.content_opacity.opacity() > 0.9:
+        if (self.content_stack.currentIndex() == index
+                and self.content_opacity.opacity() > 0.9
+                and self.nav_indicator.isVisible()):
             return
         
         def finish_navigation():
             self.content_stack.setCurrentIndex(index)
+
+            if index == 1:
+                self._refresh_history()
             
             # Update nav button states
             self.nav_home.setSelected(index == 0)
@@ -1595,7 +1612,7 @@ class MainWindow(QMainWindow):
         # About card
         about_card = Win11Card("About")
         
-        about_info = QLabel("Auto Post Engine v3.0\nWindows 11 Native UI with WinUI 3 Design")
+        about_info = QLabel(f"Auto Post Engine v{APP_VERSION}\nWindows 11 Native UI with WinUI 3 Design")
         about_info.setStyleSheet(f"color: {WinUI.TEXT_PRIMARY}; background: transparent;")
         about_card.addWidget(about_info)
         
@@ -1604,9 +1621,10 @@ class MainWindow(QMainWindow):
         # Advanced card
         advanced_card = Win11Card("Advanced")
         
-        # Browser preference (placeholder)
-        browser_combo = Win11ComboBox(["Chrome", "Brave", "Edge"])
-        advanced_card.addWidget(Win11SettingsRow("Browser", "For TikTok automation", browser_combo))
+        # Browser preference
+        self.browser_combo = Win11ComboBox(["Chrome", "Brave", "Edge"])
+        self.browser_combo.changed.connect(self._on_browser_changed)
+        advanced_card.addWidget(Win11SettingsRow("Browser", "For TikTok automation", self.browser_combo))
         
         layout.addWidget(advanced_card)
         
@@ -1645,8 +1663,11 @@ class MainWindow(QMainWindow):
         self.history_output.setText(txt)
     
     def _export_history(self):
-        if self.db.export_to_txt():
+        export_path = os.path.join(ROOT_DIR, "history_export.txt")
+        if self.db.export_to_txt(export_path):
             QMessageBox.information(self, "Export Complete", "History saved to history_export.txt")
+        else:
+            QMessageBox.warning(self, "Export Failed", "Could not save history_export.txt")
     
     def _log_handler(self, data):
         logging.info(data['m'])
@@ -1658,8 +1679,8 @@ class MainWindow(QMainWindow):
         
         scrollbar = self.log_output.verticalScrollBar()
         at_bottom = scrollbar.value() >= scrollbar.maximum() - 10
-        
-        if update:
+
+        if update and not self.log_output.document().isEmpty():
             cursor = self.log_output.textCursor()
             cursor.movePosition(QTextCursor.End)
             cursor.movePosition(QTextCursor.StartOfBlock, QTextCursor.KeepAnchor)
@@ -1667,7 +1688,7 @@ class MainWindow(QMainWindow):
             cursor.insertHtml(html)
         else:
             self.log_output.append(html)
-        
+
         if at_bottom:
             scrollbar.setValue(scrollbar.maximum())
     
@@ -1675,6 +1696,10 @@ class MainWindow(QMainWindow):
         self.status_label.setText(data['m'])
         self.hero_card.setStatus(data['m'])
     
+    def _on_browser_changed(self, value):
+        self.uploader.set_browser_preference(value.strip().lower())
+        self._save_config()
+
     def _check_recovery(self):
         state = self.state.load_state()
         if state and state.get('active') and state.get('queue'):
@@ -1687,14 +1712,22 @@ class MainWindow(QMainWindow):
                 for url in state['queue']:
                     self.queue_list.addItem(url)
                 self.log_signal.emit({'m': "Session restored.", 'c': WinUI.ACCENT_DEFAULT, 'u': False})
-    
+            else:
+                self.state.clear_state()
+        elif state and not state.get('active'):
+            self.state.clear_state()
+
     def _start_batch(self):
+        if self.running:
+            return
         queue = [self.queue_list.item(i).text() for i in range(self.queue_list.count())]
         if not queue:
             return
-        
+
         self.running = True
         self.paused = False
+        self.processor.reset()
+        self.uploader.reset()
         self.start_btn.setVisible(False)
         self.pause_btn.setVisible(True)
         self.pause_btn.setText("Pause")
@@ -1718,8 +1751,9 @@ class MainWindow(QMainWindow):
         
         if config['user']:
             self.uploader.set_credentials(config['user'], config['pwd'])
-        
-        threading.Thread(target=self._batch_work, args=(config,), daemon=True).start()
+
+        self._worker = threading.Thread(target=self._batch_work, args=(config,), daemon=True)
+        self._worker.start()
     
     def _toggle_pause(self):
         self.paused = not self.paused
@@ -1769,11 +1803,16 @@ class MainWindow(QMainWindow):
                 
                 filepath = self.downloader.download_video(url, progress_callback=progress_callback)
                 if not filepath:
+                    err = self.downloader.last_error or "Download failed"
+                    self.log_signal.emit({'m': err, 'c': WinUI.CRITICAL, 'u': False})
                     continue
                 if not os.path.exists(filepath):
                     base = os.path.splitext(filepath)[0] + ".mp4"
                     if os.path.exists(base):
                         filepath = base
+                    else:
+                        self.log_signal.emit({'m': f"Downloaded file missing: {os.path.basename(filepath)}", 'c': WinUI.CRITICAL, 'u': False})
+                        continue
                 
                 while self.paused and self.running:
                     self.status_signal.emit({'m': f"{FluentIcons.PAUSE} Paused"})
@@ -1785,6 +1824,9 @@ class MainWindow(QMainWindow):
                 self.status_signal.emit({'m': f"{FluentIcons.VIDEO} Processing..."})
                 parts = self.processor.segment_video(filepath, config['dur'], config['crop'], config['speed'], progress_callback=progress_callback)
                 if not parts:
+                    if self.running:
+                        err = self.processor.last_error or "Processing failed"
+                        self.log_signal.emit({'m': err, 'c': WinUI.CRITICAL, 'u': False})
                     continue
                 
                 while self.paused and self.running:
@@ -1794,36 +1836,57 @@ class MainWindow(QMainWindow):
                     break
                 
                 # Upload
+                all_uploaded = True
                 if config['upload']:
-                    video_title = config['title'] or self.downloader.last_title
-                    
+                    video_title = config['title'] or self.downloader.last_title or "Untitled"
+                    failed_parts = 0
+
                     for j, part in enumerate(parts):
                         if not self.running:
                             break
-                        
+
                         while self.paused and self.running:
                             self.status_signal.emit({'m': f"{FluentIcons.PAUSE} Paused"})
                             time.sleep(1)
                         if not self.running:
                             break
-                        
+
                         part_info = f"Part {j+1}/{len(parts)}"
                         caption = f"{video_title} ({part_info}) {config['tags']}"
-                        
-                        def upload_callback(pct, m):
+
+                        def upload_callback(pct, m, part_info=part_info):
                             progress_callback(pct, f"[{part_info}] {m}")
-                        
+
                         self.log_signal.emit({'m': f"Uploading {part_info}", 'c': WinUI.ACCENT_DEFAULT, 'u': False})
-                        
+
+                        # Keep the UI status in sync with upload progress
+                        self.status_signal.emit({'m': f"{FluentIcons.CLOUD_UPLOAD} Uploading {part_info}"})
+
                         if self.uploader.upload_video(part, caption, config['tags'], progress_callback=upload_callback):
                             self.log_signal.emit({'m': f"Uploaded {part_info}", 'c': WinUI.SUCCESS, 'u': False})
                             if config['del']:
-                                os.remove(part)
-                
-                self.db.add_entry(url, self.downloader.last_title, config['user'])
-                
-                if config['del'] and os.path.exists(filepath):
-                    os.remove(filepath)
+                                try:
+                                    os.remove(part)
+                                except OSError:
+                                    pass
+                        else:
+                            failed_parts += 1
+                            self.log_signal.emit({'m': f"Upload failed: {part_info}", 'c': WinUI.CRITICAL, 'u': False})
+
+                    if self.running:
+                        all_uploaded = failed_parts == 0
+                        if not all_uploaded:
+                            self.log_signal.emit({'m': f"{failed_parts} part(s) failed to upload. URL not marked as posted.", 'c': WinUI.CRITICAL, 'u': False})
+
+                if self.running and all_uploaded:
+                    status = "Posted" if config['upload'] else "Processed"
+                    self.db.add_entry(url, self.downloader.last_title, config['user'], status=status)
+
+                if self.running and config['del'] and os.path.exists(filepath):
+                    try:
+                        os.remove(filepath)
+                    except OSError:
+                        pass
                 
                 # Throttle
                 if config['throttle'] > 0 and i < len(queue) - 1:
@@ -1845,15 +1908,19 @@ class MainWindow(QMainWindow):
                 self.log_signal.emit({'m': f"Error: {e}", 'c': WinUI.CRITICAL, 'u': False})
         
         self.state.clear_state()
+        was_running = self.running
         self.running = False
         self.paused = False
-        self.status_signal.emit({'m': f"{FluentIcons.CHECKMARK} Done"})
-        
-        # Restore UI
-        from PySide6.QtCore import QMetaObject, Q_ARG
-        QMetaObject.invokeMethod(self.start_btn, "setVisible", Qt.QueuedConnection, Q_ARG(bool, True))
-        QMetaObject.invokeMethod(self.pause_btn, "setVisible", Qt.QueuedConnection, Q_ARG(bool, False))
-        QMetaObject.invokeMethod(self.stop_btn, "setVisible", Qt.QueuedConnection, Q_ARG(bool, False))
+        self.status_signal.emit({'m': f"{FluentIcons.CHECKMARK} Done" if was_running else f"{FluentIcons.STOP} Stopped"})
+
+        # Restore UI on the main thread
+        self.batch_done.emit()
+
+    def _on_batch_done(self):
+        self.start_btn.setVisible(True)
+        self.pause_btn.setVisible(False)
+        self.stop_btn.setVisible(False)
+        self.pause_btn.setText("Pause")
     
     def _save_config(self):
         data = {
@@ -1870,16 +1937,16 @@ class MainWindow(QMainWindow):
             'throttle': self.throttle_combo.currentText()
         }
         try:
-            with open("config.json", 'w') as f:
+            with open(CONFIG_PATH, 'w', encoding='utf-8') as f:
                 json.dump(data, f, indent=4)
-        except:
+        except Exception:
             pass
-    
+
     def _load_config(self):
-        if not os.path.exists("config.json"):
+        if not os.path.exists(CONFIG_PATH):
             return
         try:
-            with open("config.json", 'r') as f:
+            with open(CONFIG_PATH, 'r', encoding='utf-8') as f:
                 data = json.load(f)
             
             if 'title' in data:
@@ -1903,9 +1970,21 @@ class MainWindow(QMainWindow):
             if 'throttle' in data:
                 self.throttle_combo.setCurrentText(str(data['throttle']))
             if 'browser' in data:
-                self.uploader.set_browser_preference(data['browser'])
-        except:
+                browser = str(data['browser']).strip().lower()
+                self.uploader.set_browser_preference(browser)
+                self.browser_combo.setCurrentText(browser.capitalize())
+        except Exception:
             pass
+
+    def closeEvent(self, event):
+        self.running = False
+        self.paused = False
+        self._save_config()
+        try:
+            self.uploader.close()
+        except Exception:
+            pass
+        super().closeEvent(event)
 
 
 def main():

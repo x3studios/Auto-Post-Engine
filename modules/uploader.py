@@ -5,7 +5,11 @@ Bypasses webdriver_manager to avoid network/compatibility issues
 
 import time
 import os
-import winreg  # Windows Registry access
+
+try:
+    import winreg  # Windows Registry access
+except ImportError:
+    winreg = None
 
 # Try selenium
 try:
@@ -14,8 +18,6 @@ try:
     from selenium.webdriver.support.ui import WebDriverWait
     from selenium.webdriver.support import expected_conditions as EC
     from selenium.webdriver.common.keys import Keys
-    from selenium.webdriver.chrome.service import Service as ChromeService
-    from selenium.webdriver.edge.service import Service as EdgeService
     SELENIUM_AVAILABLE = True
 except ImportError:
     SELENIUM_AVAILABLE = False
@@ -33,6 +35,9 @@ class TikTokUploader:
     def cancel(self):
         self.cancelled = True
 
+    def reset(self):
+        self.cancelled = False
+
     def set_credentials(self, username, password):
         self.username = username
         self.password = password
@@ -44,6 +49,8 @@ class TikTokUploader:
 
     def _get_default_browser_windows(self):
         """Detect default browser execution path via Registry"""
+        if winreg is None:
+            return None
         try:
             key_path = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice"
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
@@ -90,7 +97,9 @@ class TikTokUploader:
             
         if self.driver:
             return True
-        
+
+        self.cancelled = False
+
         # Helper to launch specific browser
         def try_launch(b_type):
             try:
@@ -466,6 +475,7 @@ class TikTokUploader:
         if self.driver:
             try:
                 self.driver.quit()
-            except:
+            except Exception:
                 pass
             self.driver = None
+        self.is_logged_in = False

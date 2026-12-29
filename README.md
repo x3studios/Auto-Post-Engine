@@ -5,6 +5,7 @@
 ![Auto Post Engine](https://img.shields.io/badge/Windows%2011-Native%20UI-0078D4?style=for-the-badge&logo=windows11&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![PySide6](https://img.shields.io/badge/PySide6-Qt6-41CD52?style=for-the-badge&logo=qt&logoColor=white)
+![Version](https://img.shields.io/badge/version-v0.01-blue?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 
 **Automated video content pipeline for TikTok with authentic Windows 11 WinUI 3 design**
@@ -75,12 +76,9 @@ Auto Post Engine features a complete Windows 11 native experience:
 
 ```
 PySide6          # Qt6 GUI framework
-win32mica        # Windows 11 Mica effect
-darkdetect       # System theme detection
+win32mica        # Windows 11 Mica effect (Windows only)
 yt-dlp           # YouTube video downloader
-moviepy          # Video processing
-selenium         # Browser automation
-webdriver-manager # Automatic WebDriver management
+selenium         # Browser automation (uses built-in Selenium Manager)
 ```
 
 ## 📖 Usage
