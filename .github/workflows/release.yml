@@ -4,32 +4,49 @@ on:
     branches: [main]
     paths: ["releases/v*.md"]
   workflow_dispatch:
-
 permissions:
   contents: read
-
+concurrency: windows-release
 jobs:
-  test:
+  build:
     runs-on: windows-latest
-    outputs:
-      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements.txt
+      - run: python -m pip install -r requirements.txt pyinstaller pillow
       - run: python -m unittest discover -s tests -v
         env:
           QT_QPA_PLATFORM: offscreen
-      - id: version
+      - name: Package Windows app
         run: |
-          $version = python -c "from gui.app import APP_VERSION; print(APP_VERSION)"
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid version" }
-          "version=v$version" >> $env:GITHUB_OUTPUT
+          $v = (Get-Content VERSION -Raw).Trim()
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid version" }
+          python -c "from PIL import Image; Image.open('icon.png').convert('RGBA').save('installer/icon.ico', sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])"
+          pyinstaller --noconfirm --clean --windowed --name AutoPostEngine --icon installer/icon.ico --add-data "VERSION;." --collect-all yt_dlp --collect-all selenium main.py
+          if ($LASTEXITCODE -ne 0) { throw "Packaging failed" }
+          New-Item -ItemType Directory -Force -Path dist/AutoPostEngine/bin | Out-Null
+          Copy-Item bin/ffmpeg.exe,bin/ffprobe.exe dist/AutoPostEngine/bin/
+          Copy-Item icon.png,VERSION,LICENSE dist/AutoPostEngine/
+          Compress-Archive -Path dist/AutoPostEngine -DestinationPath "dist/AutoPostEngine-$v-portable-win64.zip"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DMyAppVersion=$v" "installer\AutoPostEngine.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Installer failed" }
+          git archive --format=zip --prefix=Auto-Post-Engine/ -o "dist/AutoPostEngine-$v-source.zip" HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/*.exe
+            dist/*.zip
+          retention-days: 3
 
   publish:
-    needs: test
+    needs: build
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -38,10 +55,23 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: dist
       - env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.test.outputs.version }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then exit 0; fi
-          git archive --format=zip --prefix=Auto-Post-Engine/ -o "Auto-Post-Engine-$TAG.zip" HEAD bin gui modules main.py icon.png README.md requirements.txt install_deps.bat run_app.bat
-          gh release create "$TAG" "Auto-Post-Engine-$TAG.zip" --target "$GITHUB_SHA" --title "Auto Post Engine $TAG" --notes-file "releases/$TAG.md"
+          v=$(tr -d '[:space:]' < VERSION)
+          tag="v$v"
+          notes="releases/$tag.md"
+          echo >> "$notes"
+          echo "Built from [$GITHUB_SHA]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA). Use the attached AutoPostEngine-$v-source.zip for the matching source." >> "$notes"
+          cd dist
+          sha256sum *.zip *.exe > SHA256SUMS.txt
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" *.zip *.exe SHA256SUMS.txt --clobber
+            gh release edit "$tag" --notes-file "../$notes"
+          else
+            gh release create "$tag" *.zip *.exe SHA256SUMS.txt --target "$GITHUB_SHA" --title "Auto Post Engine $tag" --notes-file "../$notes"
+          fi

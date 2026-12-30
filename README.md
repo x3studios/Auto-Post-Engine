@@ -2,223 +2,112 @@
 
 <div align="center">
 
-![Auto Post Engine](https://img.shields.io/badge/Windows%2011-Native%20UI-0078D4?style=for-the-badge&logo=windows11&logoColor=white)
-![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white)
-![PySide6](https://img.shields.io/badge/PySide6-Qt6-41CD52?style=for-the-badge&logo=qt&logoColor=white)
 ![Version](https://img.shields.io/badge/version-v0.0.7-blue?style=for-the-badge)
+![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64-0078D4?style=for-the-badge&logo=windows11&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 
-**Automated video content pipeline for TikTok with authentic Windows 11 WinUI 3 design**
+**Download YouTube videos, split them into parts, and upload to YouTube or TikTok.**
 
 </div>
 
 ---
 
-## ✨ Features
+## Install (recommended)
 
-- 🎨 **Native Windows 11 UI** - Authentic WinUI 3 design with Mica backdrop
-- 🎬 **YouTube Integration** - Download videos directly from YouTube URLs
-- ✂️ **Smart Segmentation** - Automatically split videos into TikTok-ready parts
-- 📱 **9:16 Fit** - Padded vertical video for mobile platforms
-- 🚀 **Batch Processing** - Queue multiple videos for automated processing
-- 📤 **Auto Upload** - Seamless TikTok upload with Selenium automation
-- ⏸️ **Pause/Resume** - Full control over the automation pipeline
-- 💾 **Session Recovery** - Resume interrupted sessions automatically
-- 📊 **History Tracking** - Complete log of all processed content
+1. Open the [Releases](../../releases/latest) page.
+2. Download **AutoPostEngine-0.0.7-Setup.exe**.
+3. Run it and follow the wizard.
+4. Start **Auto Post Engine** from the Start Menu or Desktop.
 
-## 🖼️ Design
+No Python. No terminal. FFmpeg is included.
 
-Auto Post Engine features a complete Windows 11 native experience:
+## Portable version
 
-- **Mica Backdrop** - System-integrated translucent background
-- **Fluent Icons** - Segoe Fluent Icons throughout the interface
-- **Smooth Animations** - 167ms cubic-bezier transitions matching Windows 11
-- **WinUI 3 Controls** - Authentic toggle switches, buttons, and dropdowns
-- **Navigation View** - Windows 11 Settings-style navigation with animated indicator
-- **Dark Theme** - Full dark mode with proper contrast ratios
+1. Download **AutoPostEngine-0.0.7-portable-win64.zip** from Releases.
+2. Unzip it to a folder.
+3. Run `AutoPostEngine.exe`.
 
-## 📋 Requirements
+In portable mode, settings, history, downloads, and logs stay in the same folder.
 
-- **Windows 10/11** (Windows 11 recommended for Mica effect)
-- **Python 3.10+**
-- **FFmpeg** (included in `bin/` folder)
-- **Chrome, Brave, or Edge** browser for TikTok automation
+## How to use
 
-## 🚀 Installation
+1. **Add links** - Paste YouTube, Shorts or TikTok links and press Enter (or click **Add**).
+2. **Choose what to do** - Select **YouTube**, **TikTok**, **YouTube + TikTok**, or **Process only**. Set part length, vertical 9:16, speed, gap between jobs, and auto-delete.
+3. **Optional details** - Set a title, hashtags, and YouTube visibility (Public, Unlisted, Private).
+4. Press **Start**.
 
-### Quick Start
+On the first upload, a browser window opens. Sign in to TikTok or Google once. The app remembers the session by using a separate browser profile. **The app never stores your password.**
 
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/x3studios/Auto-Post-Engine.git
-   cd Auto-Post-Engine
-   ```
+Use **Pause** to pause between steps, and **Stop** to cancel the current job. History shows all finished jobs. **Export to TXT** saves a copy.
 
-2. **Install dependencies**
-   ```bash
-   # Option A: Run the installer script
-   install_deps.bat
-   
-   # Option B: Manual installation
-   pip install -r requirements.txt
-   ```
+## Follow channels
 
-3. **Launch the application**
-   ```bash
-   # Option A: Use the launcher
-   run_app.bat
-   
-   # Option B: Direct launch
-   python gui/app.py
-   ```
+Open **Channels** and enter a YouTube channel URL, `@handle`, a YouTube channel's `/shorts` tab or a TikTok profile URL. Choose newest or random unseen from up to 100 recent entries. Separate YouTube video and Shorts feeds can be followed. History and the manual queue exclude previously seen videos.
 
-### Dependencies
+Select an interval and destination, then **Follow and schedule**. Processing only is the default. Uploads use your signed-in browser sessions. Only repost material you have permission to use. Home processing options, hashtags, YouTube visibility and templates such as `Highlights · {title}` are saved when following. A fixed title applies to one manual batch. Unfollow and add again to change settings.
 
-```
-PySide6          # Qt6 GUI framework
-win32mica        # Windows 11 Mica effect (Windows only)
-yt-dlp           # YouTube video downloader
-selenium         # Browser automation (uses built-in Selenium Manager)
+Keep the app running. Select **Run now** for an immediate check. Missed intervals result in a single check. Failed or interrupted jobs pause that schedule. Check the destination before resuming to avoid duplicate posts. Feed availability depends on the source site and yt-dlp support.
+
+Shorts and TikTok links stay whole. Square or vertical clips up to three minutes also stay in one piece. The fit and speed controls still apply.
+
+## Updates
+
+Open **Settings > Updates** and click **Check for updates**. The app also checks when it starts. If a new version is ready, click **Download and install**. The installer runs silently and the app starts again. To turn off the startup check, switch off **Check automatically**. Portable copies download the new ZIP to your Downloads folder.
+
+## Features
+
+- Upload to **YouTube** (YouTube Studio), **TikTok**, or both
+- Fast downloads: MP4 streams, parallel fragments, retries, no slow re-encode
+- Split videos into TikTok/Shorts-ready parts
+- Optional 9:16 vertical fit and 1.25x speed
+- Pause, stop, and queue recovery
+- History with text export
+- Self-updater: checks GitHub at startup and installs new versions
+- Clean dark UI with a solid background, clear controls, and smooth animations
+- Dialog titles, text, and status lines always match the action
+- No stored passwords, keys, or tokens
+
+## Build from source
+
+```powershell
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+python main.py
 ```
 
-## 📖 Usage
+FFmpeg must be in `bin\` or in `PATH` for development runs.
+The Windows release workflow runs tests, builds the installer and portable files, then publishes them with matching source and checksums. It runs when release notes change on main or by manual dispatch.
 
-### Basic Workflow
-
-1. **Add URLs** - Paste YouTube video or channel URLs into the queue
-2. **Configure Settings**
-   - Set part duration (30-300 seconds)
-   - Enable/disable 9:16 fit
-   - Configure upload throttling
-3. **Enter Credentials** - Add your TikTok login details
-4. **Start Batch** - Click "Start Batch" to begin automation
-
-### Settings
-
-| Setting | Description | Default |
-|---------|-------------|---------|
-| Part Duration | Length of each video segment | 60s |
-| Job Gap | Delay between uploads | 0 min |
-| Fit 9:16 | Fit videos vertically with padding | On |
-| 1.25x Speed | Shorten playback time | Off |
-| Auto-Delete | Remove source files after upload | Off |
-
-### First-Time TikTok Login
-
-On first use, you may need to:
-1. Complete a CAPTCHA in the automated browser window
-2. Verify your login via email/SMS if prompted
-3. The session will be saved for future use
-
-## 📁 Project Structure
+## Project layout
 
 ```
-Auto-Post-Engine/
-├── gui/
-│   ├── app.py           # Main application (WinUI 3 UI)
-│   ├── win_logo.png     # Application icon
-│   └── assets/          # UI assets
-├── modules/
-│   ├── downloader.py    # YouTube download logic
-│   ├── processor.py     # Video processing/segmentation
-│   ├── uploader.py      # TikTok upload automation
-│   ├── database.py      # History management
-│   └── state_manager.py # Session state handling
-├── bin/
-│   ├── ffmpeg.exe       # FFmpeg binary
-│   ├── ffplay.exe       # FFplay binary
-│   └── ffprobe.exe      # FFprobe binary
-├── logs/                # Session logs
-├── downloads/           # Downloaded videos
-├── processed/           # Processed segments
-├── config.json          # User configuration
-├── history.db           # SQLite history database
-├── requirements.txt     # Python dependencies
-├── install_deps.bat     # Dependency installer
-└── run_app.bat          # Application launcher
+main.py                    Entry point
+gui/app.py                 PySide6 UI
+modules/downloader.py      YouTube download (yt-dlp)
+modules/processor.py       FFmpeg splitting and 9:16 fit
+modules/youtube_uploader.py  YouTube upload (Selenium)
+modules/uploader.py        TikTok upload (Selenium)
+modules/browser.py         Shared browser session
+modules/database.py        History (SQLite)
+modules/state_manager.py   Queue recovery
+modules/updater.py         Update check and silent install
+modules/paths.py           Portable/installed data paths
+installer/                 Inno Setup script
+.github/workflows/         Release build
 ```
 
-## 🎨 UI Components
+## Troubleshooting
 
-The application uses custom Windows 11 WinUI 3 components:
+- **Sign-in times out** - Sign in fully in the browser window. Keep the window open while the app waits.
+- **Browser does not start** - Install Chrome, Edge, or Brave. Pick the browser in Settings.
+- **FFmpeg missing** - Use the installer, or put `ffmpeg.exe` and `ffprobe.exe` in `bin\`.
+- **Data location** - Open **Settings > Storage > Open data folder**.
 
-- `Win11Toggle` - Animated toggle switch with proper thumb scaling
-- `Win11Button` - Standard and accent buttons with press animations
-- `Win11ComboBox` - Dropdown with flyout menu
-- `Win11NavButton` - Navigation view items
-- `Win11NavIndicator` - Animated selection indicator
-- `Win11Card` - Content cards with proper styling
-- `Win11SettingsRow` - Settings-style label/control rows
-- `Win11HeroCard` - Featured content card
-- `Win11PasswordInput` - Password field with reveal button
+## Disclaimer
 
-## ⚙️ Configuration
+Use this tool only for content you own or have permission to use, and follow the terms of service of YouTube and TikTok.
 
-Leave Title blank to use each source title or use a template like `Highlights · {title}`. A fixed override applies to the current batch only. The example shows sample part numbers. Actual captions use the rendered part count and include each added hashtag once.
+## License
 
-The app verifies the caption before clicking Post. If confirmation times out, check TikTok before retrying to avoid duplicate posts. Auto-delete requires confirmation.
-
-Passwords stay in memory. Templates and other preferences are saved to `config.json`.
-
-```json
-{
-    "title": "",
-    "tags": "#fyp #viral",
-    "dur": "60",
-    "crop": true,
-    "speed": false,
-    "user": "your@email.com",
-    "upload": true,
-    "autodel": false,
-    "throttle": "0"
-}
-```
-
-## 🔧 Troubleshooting
-
-### Application won't start
-- Run `install_deps.bat` to reinstall dependencies
-- Ensure Python 3.10+ is installed and in PATH
-
-### Mica effect not working
-- Requires Windows 11 Build 22000+
-- Falls back to solid background on older systems
-
-### Browser automation fails
-- Ensure Chrome/Brave/Edge is installed
-- Check that WebDriver is compatible with browser version
-- Try clearing the browser profile folders
-
-### Video processing errors
-- Verify FFmpeg binaries are in `bin/` folder
-- Check available disk space
-- Review logs in `logs/` folder
-
-## 📝 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## 🤝 Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
-
-## ⚠️ Disclaimer
-
-This tool is for educational purposes only. Users are responsible for ensuring their use complies with:
-- YouTube's Terms of Service
-- TikTok's Terms of Service
-- Applicable copyright laws
-
----
-
-<div align="center">
-
-**Made with ❤️ for Windows 11**
-
-</div>
+MIT - see [LICENSE](LICENSE).

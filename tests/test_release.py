@@ -9,6 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtTest import QTest
 from gui import app
 from modules.metadata import make_caption, resolve_title
+from modules.channels import channel_url, select_video, video_key, short_form
 from modules.processor import VideoProcessor
 from modules.uploader import TikTokUploader
 
@@ -31,6 +32,9 @@ class PipelineTests(unittest.TestCase):
                 parts = processor.segment_video(source, 1, False)
                 self.assertEqual(len(parts), 2, processor.last_error)
                 paths.extend(parts)
+            whole = processor.segment_video(source, 1, False, keep_whole=True)
+            self.assertEqual(len(whole), 1)
+            self.assertGreater(processor._get_video_info(whole[0])[0], 1.3)
             self.assertEqual(len(set(paths)), 4)
             self.assertNotEqual(Path(paths[0]).read_bytes(), Path(paths[2]).read_bytes())
 
@@ -38,12 +42,13 @@ class PipelineTests(unittest.TestCase):
     def test_post_only_verified_caption(self, sleep):
         uploader = TikTokUploader()
         uploader.driver = driver = Mock()
-        uploader.is_logged_in = True
+        uploader.ensure_logged_in = Mock(return_value=True)
+        uploader.sleep = Mock()
         button, editor = Mock(), Mock()
         button.text = "Post"
         editor.tag_name = "div"
-        driver.find_elements.side_effect = lambda by, selector: (
-            [button] if selector.startswith("button") else [editor])
+        uploader.wait_for_any = lambda selectors, **kw: button if "post-button" in selectors[0] else editor
+        driver.find_elements.return_value = [Mock()]
         editor.get_property.return_value = "wrong title"
         self.assertFalse(uploader.upload_video(__file__, "right title"))
         button.click.assert_not_called()
@@ -60,10 +65,13 @@ class WindowTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        paths = patch.multiple(app, ROOT_DIR=folder.name,
-                               CONFIG_PATH=os.path.join(folder.name, "config.json"))
-        paths.start()
-        self.addCleanup(paths.stop)
+        for name in ("gui.app", "modules.paths", "modules.database", "modules.downloader", "modules.state_manager"):
+            paths = patch(name + ".data_dir", return_value=folder.name)
+            paths.start()
+            self.addCleanup(paths.stop)
+        updates = patch.object(app.MainWindow, "_auto_check_updates")
+        updates.start()
+        self.addCleanup(updates.stop)
         self.window = app.MainWindow()
         self.window.show()
         self.addCleanup(self.window.close)
@@ -74,13 +82,14 @@ class WindowTests(unittest.TestCase):
             w._navigate(index)
             QTest.qWait(15)
         QTest.qWait(400)
-        self.assertIs(w.content_stack.currentWidget(), w.page_history)
-        self.assertTrue(w.nav_history.isChecked())
-        self.assertEqual(w.page_history.y(), 0)
-        self.assertEqual(w.content_opacity.opacity(), 1)
+        self.assertIs(w.stack.currentWidget(), w.stack.widget(1))
+        self.assertTrue(w._nav_buttons[1].isChecked())
+        self.assertEqual(w.stack.widget(1).y(), 0)
+        self.assertIsNone(w.stack.widget(1).graphicsEffect())
 
     def test_two_jobs(self):
         w = self.window
+        app.set_combo_value(w.platform_combo, "tiktok")
         w.title_input.setText("Watch {title}")
         w.tags_input.setText("#demo #Demo")
         w.queue_list.addItems(["one", "two"])
@@ -88,17 +97,53 @@ class WindowTests(unittest.TestCase):
             w.downloader.last_title = url + " <test>"
             return __file__
         w.downloader.download_video = download
-        def segment(*args, progress_callback):
+        def segment(*args, progress_callback, **kwargs):
             progress_callback(100, None)
             return ["clip.mp4"]
         w.processor.segment_video = segment
-        w.uploader.upload_video = Mock(return_value=True)
+        w.tiktok.upload_video = Mock(return_value=True)
         w._start_batch()
         w._worker.join(5)
         QTest.qWait(100)
-        self.assertEqual([call.args[1] for call in w.uploader.upload_video.call_args_list],
-                         ["Watch one <test> (Part 1/1) #demo", "Watch two <test> (Part 1/1) #demo"])
+        self.assertEqual([call.args[1] for call in w.tiktok.upload_video.call_args_list],
+                         ["Watch one <test> #demo", "Watch two <test> #demo"])
         self.assertEqual({row[1] for row in w.db.get_all_history()},
                          {"Watch one <test>", "Watch two <test>"})
         self.assertIn("Watch two <test>", w.log_output.toPlainText())
         self.assertTrue(w.start_btn.isVisible())
+
+    @patch("gui.app.select_video", return_value="https://www.youtube.com/shorts/abcdefghijk")
+    def test_schedule(self, select):
+        w = self.window
+        w.queue_list.addItem("manual")
+        w.source_input.setText("@demo/shorts")
+        w._follow()
+        w.downloader.download_video = Mock(return_value=__file__)
+        w.processor.segment_video = Mock(return_value=["clip.mp4"])
+        w.channels[0]["due"] = 0
+        w._check_channels(False)
+        for _ in range(100):
+            QTest.qWait(30)
+            if not w._lookup and not w._busy:
+                break
+        self.assertEqual(w.queue_list.item(0).text(), "manual")
+        self.assertTrue(w.processor.segment_video.call_args.kwargs["keep_whole"])
+        self.assertEqual(w.db.get_all_history()[0][4], "Processed")
+        self.assertTrue(w.channels[0]["enabled"])
+        w._check_channels(False)
+        select.assert_called_once()
+        w._pause_channel()
+        self.assertFalse(w.channels[0]["enabled"])
+        w._unfollow()
+        self.assertFalse(w.channels)
+
+    @patch("modules.channels.yt_dlp.YoutubeDL")
+    def test_channel_identities(self, ydl):
+        client = ydl.return_value.__enter__.return_value
+        client.extract_info.return_value = {"entries": [{"id": "abcdefghijk"}, {"id": "12345678901"}]}
+        seen = {video_key("https://youtu.be/abcdefghijk")}
+        self.assertEqual(select_video("@demo/shorts", "random", seen),
+                         "https://www.youtube.com/shorts/12345678901")
+        self.assertTrue(short_form("https://vm.tiktok.com/demo/"))
+        with self.assertRaises(ValueError):
+            channel_url("https://youtube.com.example.org/@demo")

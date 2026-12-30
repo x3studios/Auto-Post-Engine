@@ -21,5 +21,12 @@ def with_tags(text, tags):
     return " ".join(words)
 
 
+def part_title(title, number, total, limit=None):
+    suffix = f" (Part {number}/{total})" if total > 1 else ""
+    if limit:
+        title = title[:limit - len(suffix)].rstrip()
+    return title + suffix
+
+
 def make_caption(title, number, total, tags):
-    return with_tags(f"{title} (Part {number}/{total})", tags)
+    return with_tags(part_title(title, number, total), tags)

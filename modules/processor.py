@@ -1,40 +1,30 @@
 import uuid
-import os
-import math
-import subprocess
 import json
+import math
+import os
+import subprocess
 import time
-import re
-import shutil
 
-# Direct FFmpeg Engine - Maximum Speed, Zero Fluff
+from modules.paths import find_binary
+
 
 class VideoProcessor:
     SPEED_FACTOR = 1.25
 
-    def __init__(self, output_dir="processed"):
+    def __init__(self, output_dir=None):
+        if output_dir is None:
+            from modules.paths import data_dir
+            output_dir = os.path.join(data_dir(), "processed")
         self.output_dir = output_dir
+        os.makedirs(output_dir, exist_ok=True)
         self.last_error = None
         self.cancelled = False
-        os.makedirs(output_dir, exist_ok=True)
-
-        # Locate binaries (bundled first, then system PATH)
-        project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
-        bin_path = os.path.join(project_root, 'bin')
-        self.ffmpeg = self._resolve_binary(bin_path, 'ffmpeg')
-        self.ffprobe = self._resolve_binary(bin_path, 'ffprobe')
-
-    @staticmethod
-    def _resolve_binary(bin_path, name):
-        exe = name + ('.exe' if os.name == 'nt' else '')
-        bundled = os.path.join(bin_path, exe)
-        if os.path.exists(bundled):
-            return bundled
-        return shutil.which(name) or bundled
+        self.ffmpeg = find_binary("ffmpeg")
+        self.ffprobe = find_binary("ffprobe")
 
     @staticmethod
     def _startupinfo():
-        if os.name == 'nt':
+        if os.name == "nt":
             si = subprocess.STARTUPINFO()
             si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
             return si
@@ -45,67 +35,61 @@ class VideoProcessor:
 
     def reset(self):
         self.cancelled = False
+        self.last_error = None
 
     def _get_video_info(self, path):
-        """Get duration and dimensions instantly via ffprobe."""
+        """Return (duration, width, height)."""
         try:
             cmd = [
-                self.ffprobe,
-                "-v", "error",
+                self.ffprobe, "-v", "error",
                 "-select_streams", "v:0",
                 "-show_entries", "format=duration:stream=width,height",
-                "-of", "json",
-                path
+                "-of", "json", path,
             ]
             result = subprocess.run(
                 cmd, capture_output=True, text=True,
-                startupinfo=self._startupinfo(), timeout=30
+                startupinfo=self._startupinfo(), timeout=30,
             )
             if result.returncode != 0:
-                self.last_error = (result.stderr or "ffprobe failed").strip()
+                self.last_error = (result.stderr or "Could not read video.").strip().splitlines()[0]
                 return 0, 0, 0
-
             data = json.loads(result.stdout or "{}")
-            duration = float(data.get('format', {}).get('duration') or 0)
-            streams = data.get('streams') or []
+            duration = float(data.get("format", {}).get("duration") or 0)
+            streams = data.get("streams") or []
             if not streams:
                 return 0, 0, 0
-            width = int(streams[0].get('width') or 0)
-            height = int(streams[0].get('height') or 0)
+            width = int(streams[0].get("width") or 0)
+            height = int(streams[0].get("height") or 0)
             return duration, width, height
         except Exception as e:
             self.last_error = str(e)
             return 0, 0, 0
 
-    def _parse_time(self, time_str):
-        """Convert HH:MM:SS.mm to seconds."""
+    @staticmethod
+    def _parse_time(time_str):
         try:
-            parts = time_str.split(':')
-            return int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
+            h, m, s = time_str.split(":")
+            return int(h) * 3600 + int(m) * 60 + float(s)
         except Exception:
             return 0.0
 
-    def _monitor_ffmpeg(self, cmd, part_num, total_parts, duration, report):
-        """Run FFmpeg and parse stderr for real-time progress."""
+    def _run_ffmpeg(self, cmd, progress):
+        """Run FFmpeg and report progress via progress(fraction, message)."""
         process = subprocess.Popen(
             cmd,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
             text=True,
-            encoding='utf-8',
-            errors='replace',
-            startupinfo=self._startupinfo()
+            encoding="utf-8",
+            errors="replace",
+            startupinfo=self._startupinfo(),
         )
-
-        # Regex for time=00:00:00.00
-        time_pattern = re.compile(r"time=(\d+:\d{2}:\d{2}(?:\.\d+)?)")
-
-        start_real = time.time()
-        last_report = 0
+        start = time.time()
+        last_report = 0.0
         error_lines = []
+        time_marker = "time="
 
         while True:
-            # Check if user cancelled
             if self.cancelled:
                 try:
                     process.terminate()
@@ -115,6 +99,10 @@ class VideoProcessor:
                         process.kill()
                     except Exception:
                         pass
+                try:
+                    process.stderr.close()
+                except Exception:
+                    pass
                 return False
 
             line = process.stderr.readline()
@@ -124,94 +112,80 @@ class VideoProcessor:
                 continue
 
             stripped = line.strip()
-            if stripped and "time=" not in stripped:
+            if stripped and time_marker not in stripped:
                 error_lines.append(stripped)
                 if len(error_lines) > 20:
                     error_lines.pop(0)
 
-            match = time_pattern.search(line)
-            if match and duration > 0:
-                current_pts = self._parse_time(match.group(1))
-                now = time.time()
-
-                # Throttle updates (max 20 per second for smooth visuals)
-                if now - last_report > 0.05:
-                    pct = min(int((current_pts / duration) * 100), 100)
-
-                    # Calculate ETA
-                    elapsed = now - start_real
-                    if current_pts > 0:
-                        rate = elapsed / current_pts
-                        remaining = duration - current_pts
-                        eta = int(remaining * rate)
-                    else:
-                        eta = 0
-
-                    msg = f"Part {part_num}/{total_parts} | {pct}% | ETA: {eta}s"
-                    report(None, msg)
-                    last_report = now
+            idx = line.find(time_marker)
+            if idx >= 0:
+                token = line[idx + len(time_marker):].split()[0]
+                if ":" in token:
+                    now = time.time()
+                    if now - last_report > 0.1:
+                        last_report = now
+                        progress(token, now - start)
 
         try:
             process.stderr.close()
         except Exception:
             pass
-
         if process.poll() != 0 and error_lines:
             self.last_error = " | ".join(error_lines[-3:])
         return process.poll() == 0
 
     def _build_filters(self, crop_vertical, speed_up):
-        """Return (video_filter, audio_filter) for the current options."""
         vf_parts = []
         af = None
-
         if speed_up:
             vf_parts.append(f"setpts=PTS/{self.SPEED_FACTOR}")
             af = f"atempo={self.SPEED_FACTOR}"
-
         if crop_vertical:
             vf_parts.append(
                 "scale=720:1280:force_original_aspect_ratio=decrease,"
                 "pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"
             )
-
         return ",".join(vf_parts), af
 
-    def segment_video(self, input_path, segment_duration=60, crop_vertical=True, speed_up=False, progress_callback=None):
+    def segment_video(self, input_path, segment_duration=60, crop_vertical=True,
+                      speed_up=False, progress_callback=None, keep_whole=False):
         self.last_error = None
-        self.cancelled = False
         output_files = []
-        part_times = []
 
         def report(pct, msg):
             if progress_callback:
                 progress_callback(pct, msg)
 
         try:
+            if not self.ffmpeg or not self.ffprobe:
+                self.last_error = "FFmpeg was not found. Reinstall the app."
+                report(0, self.last_error)
+                return []
+            if not os.path.isfile(input_path):
+                self.last_error = f"File not found: {os.path.basename(input_path)}"
+                report(0, self.last_error)
+                return []
+
             report(0, "Scanning video...")
-
-            if not os.path.exists(input_path):
-                self.last_error = f"File not found: {input_path}"
-                report(0, f"Error: {self.last_error}")
-                return []
-
             segment_duration = max(1, int(segment_duration))
-            duration, w, h = self._get_video_info(input_path)
-
+            duration, _w, _h = self._get_video_info(input_path)
             if duration <= 0:
-                self.last_error = self.last_error or "Could not read video file."
-                report(0, "Error: Could not read video file.")
+                self.last_error = self.last_error or "Could not read the video file."
+                report(0, self.last_error)
                 return []
 
-            # If we speed up, grab 1.25x more source content to fill the same slot
             chunk_len_src = segment_duration * self.SPEED_FACTOR if speed_up else float(segment_duration)
+            # A watch/share URL may describe a Short without /shorts/ in its path.
+            if keep_whole or (0 < _w <= _h and duration <= 180):
+                chunk_len_src = duration
             num_segments = max(1, math.ceil(duration / chunk_len_src))
 
             base_name = os.path.splitext(os.path.basename(input_path))[0]
-            base_name = "".join(c for c in base_name if c.isalnum() or c in " _-").strip()[:30] or "video"
+            base_name = "".join(c for c in base_name if c.isalnum() or c in " _-").strip()[:40] or "video"
 
             run_id = uuid.uuid4().hex[:12]
-            report(5, f"Source: {int(duration)}s | Parts: {num_segments} {'(1.25x Speed)' if speed_up else ''}")
+            speed_note = " (1.25x speed)" if speed_up else ""
+            report(3, f"Video length {int(duration)}s. Parts: {num_segments}{speed_note}")
 
             vf, af = self._build_filters(crop_vertical, speed_up)
             start_overall = time.time()
@@ -221,86 +195,80 @@ class VideoProcessor:
                     report(0, "Cancelled.")
                     return []
 
-                start_time_src = i * chunk_len_src
-                if start_time_src >= duration:
+                start_src = i * chunk_len_src
+                if start_src >= duration:
                     break
-
-                current_len_src = min(chunk_len_src, duration - start_time_src)
-
+                current_len_src = min(chunk_len_src, duration - start_src)
                 current_part_len = current_len_src / self.SPEED_FACTOR if speed_up else current_len_src
 
-                output_filename = f"{base_name}_{run_id}_part{i+1}.mp4"
-                output_path = os.path.join(self.output_dir, output_filename)
+                output_path = os.path.join(self.output_dir, f"{base_name}_{run_id}_part{i+1}.mp4")
 
                 part_start = time.time()
-                report(None, f"Part {i+1} Starting...")
+
+                def part_progress(token, elapsed, i=i, current_part_len=current_part_len):
+                    pts = self._parse_time(token)
+                    pct = min(pts / current_part_len, 1.0) if current_part_len > 0 else 0.0
+                    overall = int((i + pct) / num_segments * 100)
+                    eta = int((current_part_len - pts) * (elapsed / pts)) if pts > 0 else 0
+                    msg = f"Part {i+1}/{num_segments}  |  {int(pct * 100)}%  |  ETA {max(eta, 0)}s"
+                    report(min(overall, 99), msg)
 
                 cmd = [
                     self.ffmpeg, "-y", "-hide_banner",
-                    "-ss", f"{start_time_src:.3f}",
-                    "-t", f"{current_len_src:.3f}",
+                    "-ss", f"{start_src:.3f}", "-t", f"{current_len_src:.3f}",
                     "-i", input_path,
                     "-map", "0:v:0", "-map", "0:a:0?",
                 ]
-
                 if vf:
                     cmd.extend(["-vf", vf])
                 if af:
                     cmd.extend(["-af", af])
-
                 cmd.extend([
-                    "-c:v", "libx264",
-                    "-preset", "ultrafast",
-                    "-crf", "23",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
                     "-pix_fmt", "yuv420p",
-                    "-c:a", "aac",
-                    "-b:a", "128k",
+                    "-c:a", "aac", "-b:a", "128k",
                     "-movflags", "+faststart",
-                    output_path
+                    output_path,
                 ])
 
-                success = self._monitor_ffmpeg(cmd, i + 1, num_segments, current_part_len, report)
+                ok = self._run_ffmpeg(cmd, part_progress)
                 dt = time.time() - part_start
 
                 if self.cancelled:
+                    self._safe_remove(output_path)
                     report(0, "Cancelled.")
                     return []
 
-                if success and os.path.exists(output_path) and os.path.getsize(output_path) > 1024:
-                    part_times.append(dt)
-                    msg = f"Part {i+1}/{num_segments} complete | {dt:.1f}s | Length: {current_part_len:.1f}s"
-                    report(None, msg)
+                if ok and os.path.exists(output_path) and os.path.getsize(output_path) > 1024:
                     output_files.append(output_path)
+                    report(
+                        int((i + 1) / num_segments * 100),
+                        f"Part {i+1}/{num_segments} done in {dt:.1f}s ({current_part_len:.1f}s long).",
+                    )
                 else:
-                    # Remove incomplete output so it is not uploaded
-                    try:
-                        if os.path.exists(output_path):
-                            os.remove(output_path)
-                    except Exception:
-                        pass
-                    self.last_error = self.last_error or f"Part {i+1} failed"
+                    self._safe_remove(output_path)
+                    self.last_error = f"Part {i+1}/{num_segments} failed: {self.last_error or 'FFmpeg error'}"
                     report(0, self.last_error)
                     return []
 
-                # Update Overall Bar
-                overall_pct = int(10 + ((i + 1) / num_segments) * 90)
-                report(min(overall_pct, 100), None)
-
-            if not output_files:
-                if not self.last_error:
-                    self.last_error = "No parts were produced."
-                report(0, f"Error: {self.last_error}")
+            if len(output_files) != num_segments:
+                self.last_error = self.last_error or "No video parts were produced."
+                report(0, self.last_error)
                 return []
 
-            # FINAL SUMMARY
-            total_time = time.time() - start_overall
-            avg_time = sum(part_times) / len(part_times) if part_times else 0
-            summary = f"Done! Total: {total_time:.1f}s | Avg: {avg_time:.1f}s/part"
-            report(100, summary)
-
+            total = time.time() - start_overall
+            report(100, f"Processing done in {total:.1f}s. {len(output_files)} part(s) ready.")
             return output_files
 
         except Exception as e:
             self.last_error = str(e)
-            report(0, f"Error: {e}")
+            report(0, f"Processing error: {e}")
             return []
+
+    @staticmethod
+    def _safe_remove(path):
+        try:
+            if os.path.exists(path):
+                os.remove(path)
+        except OSError:
+            pass

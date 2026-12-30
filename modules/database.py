@@ -1,45 +1,56 @@
-import sqlite3
-import os
+from contextlib import closing
 import datetime
+import os
+import sqlite3
+
+from modules.paths import data_dir
 
 
 class HistoryManager:
-    def __init__(self, db_path="history.db"):
-        self.db_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', db_path))
+    def __init__(self, db_path=None):
+        if db_path is None:
+            db_path = os.path.join(data_dir(), "history.db")
+        self.db_path = os.path.abspath(db_path)
+        os.makedirs(os.path.dirname(self.db_path) or ".", exist_ok=True)
         self._init_db()
 
     def _connect(self):
         return sqlite3.connect(self.db_path, timeout=10)
 
     def _init_db(self):
-        """Initialize the database table if it doesn't exist."""
-        with self._connect() as conn:
-            conn.execute('''CREATE TABLE IF NOT EXISTS posted_videos
-                            (url TEXT PRIMARY KEY,
-                             title TEXT,
-                             date TEXT,
-                             account TEXT,
-                             status TEXT,
-                             file_path TEXT)''')
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS posted_videos
+                   (url TEXT PRIMARY KEY,
+                    title TEXT,
+                    date TEXT,
+                    account TEXT,
+                    status TEXT,
+                    file_path TEXT,
+                    platform TEXT DEFAULT '')"""
+            )
+            cols = [row[1] for row in conn.execute("PRAGMA table_info(posted_videos)")]
+            if "platform" not in cols:
+                conn.execute("ALTER TABLE posted_videos ADD COLUMN platform TEXT DEFAULT ''")
 
-    def add_entry(self, url, title, account, status="Posted", file_path=""):
-        """Add or update a video entry."""
+    def add_entry(self, url, title, account, status="Posted", file_path="", platform=""):
         try:
             date_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            with self._connect() as conn:
-                conn.execute('''INSERT OR REPLACE INTO posted_videos
-                                (url, title, date, account, status, file_path)
-                                VALUES (?, ?, ?, ?, ?, ?)''',
-                             (url, title or "", date_str, account or "", status, file_path or ""))
+            with closing(self._connect()) as conn, conn:
+                conn.execute(
+                    """INSERT OR REPLACE INTO posted_videos
+                       (url, title, date, account, status, file_path, platform)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (url, title or "", date_str, account or "", status, file_path or "", platform or ""),
+                )
             return True
         except Exception as e:
             print(f"DB Error: {e}")
             return False
 
     def check_exists(self, url):
-        """Check if a URL has already been posted."""
         try:
-            with self._connect() as conn:
+            with closing(self._connect()) as conn, conn:
                 cur = conn.execute("SELECT 1 FROM posted_videos WHERE url=?", (url,))
                 return cur.fetchone() is not None
         except Exception as e:
@@ -47,26 +58,37 @@ class HistoryManager:
             return False
 
     def get_all_history(self):
-        """Retrieve all history for export."""
         try:
-            with self._connect() as conn:
-                cur = conn.execute("SELECT * FROM posted_videos ORDER BY date DESC")
+            with closing(self._connect()) as conn, conn:
+                cur = conn.execute(
+                    "SELECT url, title, date, account, status, file_path, platform "
+                    "FROM posted_videos ORDER BY date DESC"
+                )
                 return cur.fetchall()
         except Exception as e:
             print(f"DB Error: {e}")
             return []
 
-    def export_to_txt(self, output_path="history_export.txt"):
-        """Export history to a readable TXT file."""
+    def clear_history(self):
+        try:
+            with closing(self._connect()) as conn, conn:
+                conn.execute("DELETE FROM posted_videos")
+            return True
+        except Exception:
+            return False
+
+    def export_to_txt(self, output_path):
         rows = self.get_all_history()
         try:
             with open(output_path, "w", encoding="utf-8") as f:
-                f.write(f"{'Date':<22} | {'Account':<15} | {'Status':<10} | {'Title':<40} | {'URL'}\n")
+                f.write(f"{'Date':<20} | {'Platform':<8} | {'Status':<10} | {'Title':<40} | {'URL'}\n")
                 f.write("-" * 120 + "\n")
                 for r in rows:
-                    # r: url, title, date, account, status, file_path
-                    title = (r[1] or "")
-                    f.write(f"{(r[2] or ''):<22} | {(r[3] or ''):<15} | {(r[4] or ''):<10} | {title:<40} | {r[0]}\n")
+                    url, title, date, _account, status, _path, platform = r
+                    f.write(
+                        f"{(date or ''):<20} | {(platform or ''):<8} | {(status or ''):<10} | "
+                        f"{(title or ''):<40} | {url}\n"
+                    )
             return True
         except Exception as e:
             print(f"Export Error: {e}")

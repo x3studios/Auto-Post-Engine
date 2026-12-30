@@ -67,3 +67,5 @@ config.json
 history.db
 recovery.json
 history_export.txt
+
+browser_profiles/
