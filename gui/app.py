@@ -1267,7 +1267,11 @@ class MainWindow(QMainWindow):
         self.source_input.clear()
         self._refresh_channels()
         self.following.setCurrentRow(len(self.channels)-1)
-        self._save_config()
+        if not self._save_config():
+            self.channels.pop()
+            self._refresh_channels()
+            self.feed_status.setText("Could not save the schedule. Check folder permissions.")
+            return
         self.feed_status.setText("Following. Choose Run now to check before the first interval.")
 
     def _pause_channel(self):
@@ -1288,7 +1292,7 @@ class MainWindow(QMainWindow):
             self._save_config()
 
     def _check_channels(self, manual=True):
-        if self._lookup or self._busy:
+        if self._lookup or self._busy or QApplication.activeModalWidget():
             if manual:
                 self.feed_status.setText("Another job is active. Try again when it finishes.")
             return
@@ -1314,7 +1318,7 @@ class MainWindow(QMainWindow):
 
         def lookup():
             try:
-                seen = queued | {video_key(row[0]) for row in self.db.get_all_history()}
+                seen = queued | {video_key(url) for url in self.db.scheduled_history()}
                 url = select_video(feed["url"], feed["mode"], seen)
                 self.feed_result.emit(feed, url, "")
             except Exception as exc:
@@ -1550,7 +1554,7 @@ class MainWindow(QMainWindow):
         box.setIcon(icons.get(notice.kind, QMessageBox.Information))
         if notice.kind == "question":
             box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
-            box.setDefaultButton(QMessageBox.Yes)
+            box.setDefaultButton(QMessageBox.No)
             return box.exec() == QMessageBox.Yes
         box.setStandardButtons(QMessageBox.Ok)
         box.exec()
@@ -1715,8 +1719,10 @@ class MainWindow(QMainWindow):
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=4)
             os.replace(tmp_path, self.config_path)
+            return True
         except Exception as e:
             logging.warning(f"Could not save config: {e}")
+            return False
 
     def _load_config(self):
         if not os.path.isfile(self.config_path):
@@ -1827,9 +1833,7 @@ class MainWindow(QMainWindow):
             for url in queue:
                 self.queue_list.addItem(str(url))
             self._update_queue_buttons()
-            self.status_text.setText(
-                f"Restored {notices.plural(len(queue), 'link')} to the queue."
-            )
+            self._on_status(f"Restored {notices.plural(len(queue), 'link')} to the queue.", -1)
             self._log("Previous queue restored.")
         else:
             self.state.clear_state()
@@ -1873,7 +1877,12 @@ class MainWindow(QMainWindow):
         self.youtube.reset()
         self.youtube.visibility = options["visibility"]
 
-        self._save_config()
+        if not self._save_config() and feed:
+            self.running = self._busy = False
+            self._active_feed = None
+            self.schedule_card.setEnabled(True)
+            self.feed_status.setText("Could not save schedule state. Posting stopped.")
+            return
 
         self._hide_widget(self.start_btn)
         self._fade_in(self.pause_btn)
@@ -1927,6 +1936,11 @@ class MainWindow(QMainWindow):
 
     def _batch_work(self, config):
         queue = config["queue"]
+        # The persisted schedule hold handles its own recovery. Never restore a
+        # scheduled URL into a manual batch with a different destination.
+        def checkpoint(index, stage):
+            if "due" not in config:
+                self.state.save_state(queue, index, stage)
         platform = config["platform"]
         targets = []
         if platform in ("youtube", "both"):
@@ -1952,12 +1966,12 @@ class MainWindow(QMainWindow):
                     self._log(f"Skipping (already posted): {url}", "muted")
                     continue
 
-                self.state.save_state(queue, i, "starting")
+                checkpoint(i, "starting")
                 self.status_signal.emit("", 0)
                 self._log(f"Job {i+1} of {len(queue)}: {url}")
 
                 # ---------------- download (0-30%)
-                self.state.save_state(queue, i, "download")
+                checkpoint(i, "download")
                 self._log("Downloading...")
                 stage_msg = {"text": "Starting download..."}
 
@@ -1986,7 +2000,7 @@ class MainWindow(QMainWindow):
                     break
 
                 # ---------------- process (30-70%)
-                self.state.save_state(queue, i, "process")
+                checkpoint(i, "process")
                 self._log("Processing video into parts...")
 
                 def process_progress(pct, msg):
@@ -2023,7 +2037,7 @@ class MainWindow(QMainWindow):
                             part_label = f"Part {j+1}/{len(parts)}" if len(parts) > 1 else "Video"
                             youtube_title = part_title(video_title, j+1, len(parts), 100)
                             target_name = target_names.get(target, target)
-                            self.state.save_state(queue, i, f"upload-{target}")
+                            checkpoint(i, f"upload-{target}")
                             self.status_signal.emit(
                                 f"Uploading {part_label} to {target_name}...",
                                 70 + int(op_index / max(1, total_ops) * 30),
@@ -2076,7 +2090,7 @@ class MainWindow(QMainWindow):
                         self._log(f"Job {i+1}: {status}, but history could not be saved.", "error")
                         continue
                     ok_jobs += 1
-                    self.state.save_state(queue, i+1, "finished")
+                    checkpoint(i+1, "finished")
                     self.status_signal.emit(f"Job {i+1} done: {status}.", 100)
                     self._log(f"Job {i+1} finished: {status}.", "success")
                 else:
@@ -2100,7 +2114,7 @@ class MainWindow(QMainWindow):
                 # throttle
                 if config["throttle"] > 0 and i < len(queue) - 1 and self.running:
                     mins = config["throttle"]
-                    self._log(f"Waiting {mins} minute(s) before the next job...")
+                    self._log(f"Waiting {notices.plural(mins, 'minute')} before the next job...")
                     end = time.time() + mins * 60
                     while time.time() < end and self.running:
                         self._wait_if_paused()
@@ -2116,7 +2130,7 @@ class MainWindow(QMainWindow):
         finally:
             self.running = False
             self.paused = False
-            if completed:
+            if completed and "due" not in config:
                 self.state.clear_state()
             self._batch_summary = {
                 "total": len(queue),

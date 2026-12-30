@@ -90,12 +90,20 @@ class BrowserSession:
     def reset(self):
         self.cancelled = False
         self.last_error = None
+        if self.driver:
+            try:
+                self.driver.current_window_handle
+            except Exception:
+                self.close()
 
     def set_browser_preference(self, browser_type):
         if browser_type in BROWSER_NAMES:
+            if self.browser_type != browser_type:
+                self.close()
             self.browser_type = browser_type
 
     def close(self):
+        self.is_logged_in = False
         if self.driver:
             try:
                 self.driver.quit()
@@ -133,18 +141,7 @@ class BrowserSession:
         opts.add_argument("--disable-notifications")
         opts.add_argument("--no-first-run")
         opts.add_argument("--no-default-browser-check")
-        opts.add_argument("--disable-blink-features=AutomationControlled")
-        opts.add_experimental_option("excludeSwitches", ["enable-automation"])
-        opts.add_experimental_option("useAutomationExtension", False)
-        driver = webdriver.Edge(options=opts) if name == "edge" else webdriver.Chrome(options=opts)
-        try:
-            driver.execute_cdp_cmd(
-                "Page.addScriptToEvaluateOnNewDocument",
-                {"source": "Object.defineProperty(navigator,'webdriver',{get:()=>undefined})"},
-            )
-        except Exception:
-            pass
-        return driver
+        return webdriver.Edge(options=opts) if name == "edge" else webdriver.Chrome(options=opts)
 
     def start(self, progress_callback=None):
         """Start a browser. Returns True on success."""

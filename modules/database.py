@@ -57,6 +57,11 @@ class HistoryManager:
             print(f"DB Error: {e}")
             return False
 
+    def scheduled_history(self):
+        """Propagate read failures so scheduling cannot mistake them for empty history."""
+        with closing(self._connect()) as conn:
+            return [row[0] for row in conn.execute("SELECT url FROM posted_videos")]
+
     def get_all_history(self):
         try:
             with closing(self._connect()) as conn, conn:

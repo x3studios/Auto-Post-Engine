@@ -147,3 +147,46 @@ class WindowTests(unittest.TestCase):
         self.assertTrue(short_form("https://vm.tiktok.com/demo/"))
         with self.assertRaises(ValueError):
             channel_url("https://youtube.com.example.org/@demo")
+
+    def test_failed_scheduled_upload_pauses_and_preserves_manual_recovery(self):
+        w = self.window
+        w._check_recovery = Mock()
+        w.source_input.setText("https://www.tiktok.com/@example")
+        app.set_combo_value(w.destination, "tiktok")
+        with patch.object(w, "_show_notice", return_value=True):
+            w._follow()
+        feed = w.channels[0]
+        w.downloader.download_video = Mock(return_value=__file__)
+        w.processor.segment_video = Mock(return_value=["clip.mp4"])
+        w.tiktok.upload_video = Mock(return_value=False)
+        w.tiktok.last_error = "Post unconfirmed."
+        with patch.object(w.state, "save_state") as save, patch.object(w.state, "clear_state") as clear:
+            w._feed_ready(feed, "https://www.tiktok.com/@example/video/123456789", "")
+            w._worker.join(5)
+            QTest.qWait(120)
+            save.assert_not_called()
+            clear.assert_not_called()
+        self.assertFalse(feed["enabled"])
+        self.assertEqual(w.db.get_all_history(), [])
+        self.assertIn("paused", w.feed_status.text())
+        self.assertIn("TikTok upload failed", w.log_output.toPlainText())
+
+    def test_schedule_persistence(self):
+        w = self.window
+        w.source_input.setText("@example")
+        app.set_combo_value(w.pick_mode, "random")
+        w._follow()
+        saved = w.channels[0].copy()
+        w.channels.clear()
+        w._load_config()
+        self.assertEqual(w.channels, [saved])
+
+    def test_no_upload_without_persisted_hold(self):
+        w = self.window
+        w.source_input.setText("@example")
+        w._follow()
+        with patch.object(w, "_save_config", return_value=False), patch.object(w, "_batch_work") as batch:
+            w._feed_ready(w.channels[0], "https://youtu.be/abcdefghijk", "")
+            batch.assert_not_called()
+        self.assertFalse(w.channels[0]["enabled"])
+        self.assertFalse(w._busy)
