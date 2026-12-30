@@ -1,0 +1,116 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release (for example 0.0.5)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $v = "${{ github.ref_name }}".TrimStart("v")
+          } elseif ("${{ inputs.version }}") {
+            $v = "${{ inputs.version }}".TrimStart("v")
+          } else {
+            $v = (Get-Content VERSION -Raw).Trim()
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Version: $v"
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller pillow
+
+      - name: Download FFmpeg (essentials, static)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path bin | Out-Null
+          $zip = "$env:RUNNER_TEMP\ffmpeg.zip"
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\ffmpeg" -Force
+          $root = Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Directory | Select-Object -First 1
+          Copy-Item "$($root.FullName)\bin\ffmpeg.exe" bin\ffmpeg.exe -Force
+          Copy-Item "$($root.FullName)\bin\ffprobe.exe" bin\ffprobe.exe -Force
+
+      - name: Create app icon
+        shell: pwsh
+        run: |
+          python -c "from PIL import Image; Image.open('icon.png').convert('RGBA').save('installer/icon.ico', sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])"
+
+      - name: Build app with PyInstaller
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --windowed --name AutoPostEngine `
+            --icon installer/icon.ico `
+            --add-data "VERSION;." `
+            --collect-all yt_dlp `
+            --collect-all selenium `
+            --collect-all win32mica `
+            main.py
+          New-Item -ItemType Directory -Force -Path dist\AutoPostEngine\bin | Out-Null
+          Copy-Item bin\ffmpeg.exe dist\AutoPostEngine\bin\ffmpeg.exe
+          Copy-Item bin\ffprobe.exe dist\AutoPostEngine\bin\ffprobe.exe
+          Copy-Item icon.png dist\AutoPostEngine\icon.png
+          Copy-Item VERSION dist\AutoPostEngine\VERSION
+
+      - name: Build portable ZIP
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          Compress-Archive -Path dist\AutoPostEngine -DestinationPath "dist\AutoPostEngine-$v-portable-win64.zip" -Force
+
+      - name: Build installer with Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DMyAppVersion=${{ steps.ver.outputs.version }}" "installer\AutoPostEngine.iss"
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "v${{ steps.ver.outputs.version }}"
+          name: "Auto Post Engine v${{ steps.ver.outputs.version }}"
+          generate_release_notes: true
+          body: |
+            ## Auto Post Engine v${{ steps.ver.outputs.version }}
+
+            Download and install:
+            - **AutoPostEngine-${{ steps.ver.outputs.version }}-Setup.exe** - Windows installer (Start Menu and Desktop shortcuts, uninstaller).
+            - **AutoPostEngine-${{ steps.ver.outputs.version }}-portable-win64.zip** - Portable version. Unzip and run `AutoPostEngine.exe`.
+
+            What is new:
+            - Upload to YouTube, TikTok, or both.
+            - No stored passwords. Sign in once in the browser window that opens; the session is remembered.
+            - Faster downloads (MP4 streams, parallel fragments, retries).
+            - Fresh brand and clean data folders. No old profiles, configs, history, or logs.
+            - New Home layout: add links, pick options, press Start.
+            - FFmpeg is bundled. FFmpeg, history, and logs stay out of the source tree.
+          files: |
+            dist/AutoPostEngine-${{ steps.ver.outputs.version }}-Setup.exe
+            dist/AutoPostEngine-${{ steps.ver.outputs.version }}-portable-win64.zip

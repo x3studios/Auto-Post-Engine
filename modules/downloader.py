@@ -1,147 +1,170 @@
-import yt_dlp
 import os
 import time
 
+import yt_dlp
+
+from modules.paths import data_dir, bundled_bin_dir
+
+
+def _fmt_bytes(n):
+    try:
+        n = float(n)
+    except (TypeError, ValueError):
+        return ""
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.1f} {unit}"
+        n /= 1024.0
+    return ""
+
+
+def _fmt_eta(seconds):
+    try:
+        seconds = int(seconds)
+    except (TypeError, ValueError):
+        return ""
+    if seconds < 0:
+        return ""
+    return f"{seconds // 60:02d}:{seconds % 60:02d}"
+
+
 class VideoDownloader:
-    def __init__(self, output_dir="downloads"):
-        self.output_dir = output_dir
-        os.makedirs(output_dir, exist_ok=True)
+    def __init__(self, output_dir=None):
+        self.output_dir = output_dir or os.path.join(data_dir(), "downloads")
+        os.makedirs(self.output_dir, exist_ok=True)
+        self.temp_dir = os.path.join(self.output_dir, "temp")
+        os.makedirs(self.temp_dir, exist_ok=True)
         self.last_error = None
         self.last_title = None
+        self.cancelled = False
+
+    def cancel(self):
+        self.cancelled = True
+
+    def reset(self):
+        self.cancelled = False
+        self.last_error = None
+        self.last_title = None
+
+    @staticmethod
+    def _unique_path(folder, filename):
+        base, ext = os.path.splitext(filename)
+        candidate = os.path.join(folder, filename)
+        n = 1
+        while os.path.exists(candidate):
+            candidate = os.path.join(folder, f"{base} ({n}){ext}")
+            n += 1
+        return candidate
 
     def download_video(self, url, progress_callback=None):
-        """Download video and return (filepath, title) or (None, error_message)"""
+        """Download a video. Returns the file path, or None on error."""
         self.last_error = None
         self.last_title = None
+        state = {"last": 0.0}
 
-        # Closure state for throttling
-        state = {'last_time': 0}
+        def report(pct, msg):
+            if progress_callback:
+                progress_callback(pct, msg)
 
         def progress_hook(d):
-            if not progress_callback: return
-            
-            now = time.time()
-            if d['status'] == 'downloading':
-                # Throttle to 10 updates per second for "Live" feel
-                if now - state['last_time'] > 0.1:
-                    p = d.get('_percent_str', '0%')
-                    # Clean up speed/eta string
-                    s = d.get('_speed_str', 'N/A')
-                    e = d.get('_eta_str', 'N/A')
-                    # Consistent prefix for GUI to overwrite
-                    progress_callback(None, f"Downloading: {p} | Speed: {s} | ETA: {e}")
-                    state['last_time'] = now
-            elif d['status'] == 'finished':
-                progress_callback(None, "Download finished, converting...")
+            if self.cancelled:
+                raise yt_dlp.utils.DownloadCancelled("Cancelled")
 
-        ffmpeg_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'bin'))
-
-        # Enforce temp directory
-        temp_dir = os.path.join(self.output_dir, "temp")
-        os.makedirs(temp_dir, exist_ok=True)
+            status = d.get("status")
+            if status == "downloading":
+                now = time.time()
+                if now - state["last"] < 0.15:
+                    return
+                state["last"] = now
+                total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+                done = d.get("downloaded_bytes") or 0
+                pct = (done / total * 100.0) if total else 0.0
+                parts = [f"Downloading {pct:.1f}%"]
+                if done:
+                    parts.append(_fmt_bytes(done))
+                speed = d.get("speed")
+                if speed:
+                    parts.append(f"{_fmt_bytes(speed)}/s")
+                eta = _fmt_eta(d.get("eta"))
+                if eta:
+                    parts.append(f"ETA {eta}")
+                report(pct, "  |  ".join(parts))
+            elif status == "finished":
+                report(100, "Download complete. Preparing file...")
 
         ydl_opts = {
-            'outtmpl': os.path.join(temp_dir, '%(title).150B.%(ext)s'),
-            'format': 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best',
-            'merge_output_format': 'mp4',
-            'noplaylist': True,
-            'quiet': True,
-            'no_warnings': True,
-            'no_color': True,
-            'retries': 3,
-            'fragment_retries': 3,
-            'progress_hooks': [progress_hook],
-            'postprocessors': [{
-                'key': 'FFmpegVideoConvertor',
-                'preferedformat': 'mp4',
-            }],
+            "outtmpl": os.path.join(self.temp_dir, "%(title).120B [%(id)s].%(ext)s"),
+            # Prefer a single MP4 stream when available: no slow re-encode.
+            "format": "bv*[ext=mp4][vcodec^=avc1]+ba[ext=m4a]/bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
+            "merge_output_format": "mp4",
+            "noplaylist": True,
+            "quiet": True,
+            "no_warnings": True,
+            "no_color": True,
+            "windowsfilenames": True,
+            "trim_file_name": 120,
+            "retries": 5,
+            "fragment_retries": 5,
+            "socket_timeout": 20,
+            "concurrent_fragment_downloads": 4,
+            "progress_hooks": [progress_hook],
         }
-        if os.path.isdir(ffmpeg_path):
-            ydl_opts['ffmpeg_location'] = ffmpeg_path
+        ffmpeg_dir = bundled_bin_dir()
+        if ffmpeg_dir:
+            ydl_opts["ffmpeg_location"] = ffmpeg_dir
 
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(url, download=True)
                 if not info:
-                    self.last_error = "Could not extract video info."
+                    self.last_error = "Could not read the video information."
                     return None
 
-                filename = ydl.prepare_filename(info)
-
-                # Handle merged / converted format filename
-                if not os.path.exists(filename):
-                    base = os.path.splitext(filename)[0]
-                    for ext in ('.mp4', '.mkv', '.webm'):
-                        if os.path.exists(base + ext):
-                            filename = base + ext
-                            break
-
-                if not os.path.exists(filename):
-                    # Look inside temp dir for the produced file
-                    matches = [
-                        os.path.join(temp_dir, f)
-                        for f in os.listdir(temp_dir)
-                        if os.path.splitext(f)[0] == os.path.splitext(os.path.basename(filename))[0]
-                    ]
-                    if matches:
-                        filename = matches[0]
-
-                # Move from temp to main output_dir
-                if not os.path.exists(filename):
-                    self.last_error = "Download finished but file was not found."
+                # yt-dlp knows the real output path after merge.
+                filename = None
+                for item in info.get("requested_downloads") or []:
+                    candidate = item.get("filepath")
+                    if candidate and os.path.exists(candidate):
+                        filename = candidate
+                        break
+                if not filename:
+                    candidate = ydl.prepare_filename(info)
+                    if os.path.exists(candidate):
+                        filename = candidate
+                    else:
+                        base = os.path.splitext(candidate)[0]
+                        for ext in (".mp4", ".mkv", ".webm"):
+                            if os.path.exists(base + ext):
+                                filename = base + ext
+                                break
+                if not filename or not os.path.exists(filename):
+                    self.last_error = "Download finished but the file was not found."
                     return None
 
-                final_name = os.path.join(self.output_dir, os.path.basename(filename))
+                final_name = self._unique_path(self.output_dir, os.path.basename(filename))
                 os.replace(filename, final_name)
-                filename = final_name
+                self.last_title = info.get("title") or "Untitled"
+                return final_name
 
-                self.last_title = info.get('title', 'Untitled')
-                return filename
-
-        except yt_dlp.utils.DownloadError as e:
-            self.last_error = f"Download error: {str(e)}"
+        except yt_dlp.utils.DownloadCancelled:
+            self.last_error = "Download cancelled."
             return None
-        except yt_dlp.utils.ExtractorError as e:
-            self.last_error = f"Cannot extract video: {str(e)}"
+        except yt_dlp.utils.DownloadError as e:
+            self.last_error = f"Download error: {str(e).splitlines()[0][:200]}"
             return None
         except Exception as e:
-            self.last_error = f"Error: {str(e)}"
+            self.last_error = f"Download failed: {str(e).splitlines()[0][:200]}"
             return None
 
     def get_video_info(self, url):
-        """Get video info without downloading"""
         try:
-            with yt_dlp.YoutubeDL({'quiet': True}) as ydl:
+            with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True}) as ydl:
                 info = ydl.extract_info(url, download=False)
                 return {
-                    'title': info.get('title', 'Untitled'),
-                    'duration': info.get('duration', 0),
-                    'uploader': info.get('uploader', 'Unknown'),
+                    "title": info.get("title", "Untitled"),
+                    "duration": info.get("duration", 0),
+                    "uploader": info.get("uploader", "Unknown"),
                 }
         except Exception as e:
             self.last_error = str(e)
             return None
-
-    def get_channel_videos(self, channel_url, limit=5):
-        """Get video URLs from a channel"""
-        ydl_opts = {
-            'extract_flat': True,
-            'quiet': True,
-        }
-        
-        video_urls = []
-        try:
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                result = ydl.extract_info(channel_url, download=False)
-                if 'entries' in result:
-                    for i, entry in enumerate(result['entries']):
-                        if i >= limit:
-                            break
-                        if entry.get('url'):
-                            video_urls.append(entry.get('url'))
-                        elif entry.get('id'):
-                            video_urls.append(f"https://www.youtube.com/watch?v={entry.get('id')}")
-        except Exception as e:
-            self.last_error = str(e)
-        
-        return video_urls

@@ -4,62 +4,38 @@ __pycache__/
 *.py[cod]
 *.pyo
 *.pyd
-*$py.class
 *.so
-.Python
 
-# Build artifacts
+# Build output
 build/
 dist/
-develop-eggs/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-
-# Virtual environments
+*.spec.bak
 venv/
+.venv/
 ENV/
 env/
-.venv/
-.env
 
-# Logs
-*.log
-logs/*.txt
-logs/*.zip
-
-# Application specific
-downloads/*.mp4
-downloads/temp/
+# Runtime data (never commit user data)
+config.json
+history.db
+history_export.txt
+recovery.json
+downloads/
 processed/
+logs/
 chrome_profile/
 brave_profile/
 edge_profile/
+browser_profiles/
 *.db-journal
+*.tmp
 
-# IDE
+# Bundled tools (downloaded during build)
+bin/
+
+# IDE / OS
 .idea/
 .vscode/
 *.swp
-*.swo
-*~
-
-# OS junk
 Thumbs.db
 .DS_Store
-
-# Cache
-.cache/
-
-# Sensitive
-config.json
-
