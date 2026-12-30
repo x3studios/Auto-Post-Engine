@@ -17,16 +17,17 @@ import time
 import ctypes
 
 from PySide6.QtCore import (
-    Qt, Signal, QPropertyAnimation, QEasingCurve, Property, QSize, QTimer, QUrl
+    Qt, Signal, QPropertyAnimation, QEasingCurve, Property, QSize, QTimer, QUrl,
+    QPointF
 )
 from PySide6.QtGui import (
-    QPainter, QColor, QPen, QIcon, QFont, QPalette, QDesktopServices
+    QPainter, QColor, QPen, QIcon, QFont, QPalette, QDesktopServices, QPixmap
 )
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QLineEdit, QFrame, QPlainTextEdit, QScrollArea,
     QListWidget, QMessageBox, QComboBox, QProgressBar, QStackedWidget,
-    QButtonGroup, QAbstractItemView
+    QButtonGroup, QAbstractItemView, QDialog
 )
 
 from modules.paths import app_dir, data_dir, find_binary
@@ -36,12 +37,7 @@ from modules.uploader import TikTokUploader
 from modules.youtube_uploader import YouTubeUploader
 from modules.database import HistoryManager
 from modules.state_manager import StateManager
-
-try:
-    from win32mica import ApplyMica, MicaTheme, MicaStyle
-    MICA_AVAILABLE = True
-except Exception:
-    MICA_AVAILABLE = False
+from modules import updater
 
 APP_NAME = "Auto Post Engine"
 
@@ -59,7 +55,7 @@ def _read_version():
                     return v
             except OSError:
                 pass
-    return "0.0.5"
+    return "0.0.6"
 
 
 APP_VERSION = _read_version()
@@ -106,15 +102,13 @@ BG_CARD = "rgba(255,255,255,0.05)"
 BG_INPUT = "rgba(255,255,255,0.06)"
 
 
-def get_stylesheet(mica=False):
-    bg = "transparent" if mica else BG_SOLID
-    sidebar = "rgba(40,40,40,0.55)" if mica else BG_SIDEBAR
+def get_stylesheet():
     css = """
     * {
         font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;
         font-size: 14px;
     }
-    QMainWindow, QWidget#root {
+    QMainWindow, QDialog, QWidget#root {
         background: $BG;
     }
     QWidget { color: #FFFFFF; }
@@ -140,7 +134,7 @@ def get_stylesheet(mica=False):
     QLabel#cardTitle { font-size: 15px; font-weight: 600; }
     QLabel#caption { font-size: 12px; color: $TEXT2; }
     QLabel#captionDim { font-size: 12px; color: $TEXT3; }
-    QLabel#brand { font-size: 18px; font-weight: 600; }
+    QLabel#brand { font-size: 16px; font-weight: 600; }
     QLabel#statusText { font-size: 12px; color: $TEXT2; }
 
     QFrame#card {
@@ -177,7 +171,9 @@ def get_stylesheet(mica=False):
         min-width: 120px;
     }
     QComboBox:hover { background: rgba(255,255,255,0.09); }
-    QComboBox::drop-down { border: none; width: 24px; }
+    QComboBox::drop-down { border: none; width: 28px; }
+    QComboBox::down-arrow { image: none; width: 0; height: 0; }
+    QComboBox:disabled { color: rgba(255,255,255,0.35); }
     QComboBox QAbstractItemView {
         background: #2B2B2B;
         border: 1px solid rgba(255,255,255,0.12);
@@ -281,8 +277,8 @@ def get_stylesheet(mica=False):
         padding: 4px;
     }
     """
-    return (css.replace("$BG", bg)
-               .replace("$SIDEBAR", sidebar)
+    return (css.replace("$BG", BG_SOLID)
+               .replace("$SIDEBAR", BG_SIDEBAR)
                .replace("$CARD", BG_CARD)
                .replace("$INPUT", BG_INPUT)
                .replace("$ACCENT_HOVER", ACCENT_HOVER)
@@ -435,9 +431,28 @@ def make_row(label, description, control):
     return row
 
 
+class StyledComboBox(QComboBox):
+    """Combo box with a painted chevron so the arrow is always visible."""
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        x = self.width() - 17.0
+        y = self.height() / 2.0
+        enabled = self.isEnabled()
+        pen = QPen(QColor(255, 255, 255, 210 if enabled else 90), 1.6)
+        pen.setCapStyle(Qt.RoundCap)
+        pen.setJoinStyle(Qt.RoundJoin)
+        p.setPen(pen)
+        p.drawLine(QPointF(x - 4.0, y - 2.0), QPointF(x, y + 2.0))
+        p.drawLine(QPointF(x, y + 2.0), QPointF(x + 4.0, y - 2.0))
+
+
 def make_combo(options, current=None):
     """options: list of (label, value)."""
-    combo = QComboBox()
+    combo = StyledComboBox()
+    combo.setMinimumWidth(170)
     for label, value in options:
         combo.addItem(label, value)
     combo.setCursor(Qt.PointingHandCursor)
@@ -481,18 +496,199 @@ VISIBILITY_OPTIONS = [
 ]
 
 
+class UpdateDialog(QDialog):
+    """Shows an available update and installs it."""
+
+    progress_signal = Signal(int, int)
+    done_signal = Signal(str)
+    error_signal = Signal(str)
+
+    def __init__(self, info, parent=None):
+        super().__init__(parent)
+        self.info = info
+        self._cancelled = False
+        self._dest = None
+        self._action = "page"
+        self.setWindowTitle("Update Auto Post Engine")
+        self.setModal(True)
+        self.setMinimumWidth(500)
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 22, 24, 20)
+        layout.setSpacing(12)
+
+        title = QLabel("Update available")
+        title.setObjectName("pageTitle")
+        layout.addWidget(title)
+
+        info_label = QLabel(
+            f"Version {info['version']} is available. You have version {APP_VERSION}."
+        )
+        info_label.setObjectName("pageSubtitle")
+        info_label.setWordWrap(True)
+        layout.addWidget(info_label)
+
+        notes = QPlainTextEdit()
+        notes.setReadOnly(True)
+        notes.setPlainText((info.get("notes") or "A new version is ready to install.")[:4000])
+        notes.setFixedHeight(170)
+        layout.addWidget(notes)
+
+        self.status = QLabel("")
+        self.status.setObjectName("caption")
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        self.progress.setTextVisible(False)
+        self.progress.setVisible(False)
+        layout.addWidget(self.progress)
+
+        buttons = QHBoxLayout()
+        buttons.setSpacing(8)
+        buttons.addStretch()
+        self.later_btn = QPushButton("Later")
+        self.later_btn.clicked.connect(self.reject)
+        buttons.addWidget(self.later_btn)
+        self.action_btn = QPushButton()
+        self.action_btn.setObjectName("accent")
+        self.action_btn.setMinimumWidth(180)
+        self.action_btn.clicked.connect(self._start)
+        buttons.addWidget(self.action_btn)
+        layout.addLayout(buttons)
+
+        self._choose_action()
+
+        self.progress_signal.connect(self._on_progress)
+        self.done_signal.connect(self._on_done)
+        self.error_signal.connect(self._on_error)
+
+    def _choose_action(self):
+        if updater.is_installed() and self.info.get("setup_url"):
+            self._action = "install"
+            self.action_btn.setText("Download and install")
+        elif updater.is_portable() and (self.info.get("portable_url") or self.info.get("setup_url")):
+            self._action = "portable"
+            self.action_btn.setText("Download update")
+        else:
+            self._action = "page"
+            self.action_btn.setText("Open download page")
+            self.status.setText("Automatic install works in the installed Windows app.")
+
+    def _start(self):
+        if self._action == "page":
+            QDesktopServices.openUrl(QUrl(self.info.get("page_url") or updater.RELEASES_URL))
+            self.accept()
+            return
+        if self._action == "install":
+            url = self.info.get("setup_url")
+            dest = updater.temp_installer_path(self.info["version"])
+        else:
+            url = self.info.get("portable_url") or self.info.get("setup_url")
+            dest = updater.downloads_path(
+                f"AutoPostEngine-{self.info['version']}-portable-win64.zip"
+            )
+        if not url:
+            self._on_error("This update has no download file.")
+            return
+        self._dest = dest
+        self.action_btn.setEnabled(False)
+        self.later_btn.setText("Cancel")
+        self.progress.setVisible(True)
+        self.progress.setValue(0)
+        self.status.setText("Downloading update...")
+        self._cancelled = False
+        threading.Thread(target=self._download_worker, args=(url, dest), daemon=True).start()
+
+    def _download_worker(self, url, dest):
+        try:
+            updater.download_update(
+                url, dest,
+                progress_callback=lambda done, total: self.progress_signal.emit(done, total),
+                cancel_check=lambda: self._cancelled,
+            )
+            self.done_signal.emit(dest)
+        except Exception as e:
+            self.error_signal.emit(str(e))
+
+    def _on_progress(self, done, total):
+        mb_done = done / (1024 * 1024)
+        if total > 0:
+            self.progress.setValue(max(0, min(100, int(done / total * 100))))
+            self.status.setText(
+                f"Downloading update... {mb_done:.1f} of {total / (1024 * 1024):.1f} MB"
+            )
+        else:
+            self.status.setText(f"Downloading update... {mb_done:.1f} MB")
+
+    def _on_done(self, path):
+        if self._action == "install":
+            self.progress.setValue(100)
+            self.status.setText("Installing update. The app will restart by itself...")
+            relaunch = sys.executable if updater.is_installed() else None
+            if updater.launch_installer(path, relaunch):
+                self.later_btn.setEnabled(False)
+                self.action_btn.setEnabled(False)
+                QTimer.singleShot(300, self._quit_for_update)
+            else:
+                self._on_error(
+                    "Could not start the installer. Open this file yourself:\n" + path
+                )
+            return
+
+        self.status.setText(f"Update saved to:\n{path}")
+        self.action_btn.setEnabled(True)
+        self.action_btn.setText("Open folder")
+        try:
+            self.action_btn.clicked.disconnect()
+        except Exception:
+            pass
+        self.action_btn.clicked.connect(
+            lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
+        )
+        QMessageBox.information(
+            self, "Update downloaded",
+            "The new version is saved. Close this app, then replace your app files "
+            "with the files in the ZIP.\n\n" + path,
+        )
+
+    def _quit_for_update(self):
+        parent = self.parent()
+        if parent is not None:
+            try:
+                parent.close()
+            except Exception:
+                pass
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
+
+    def _on_error(self, message):
+        self.status.setText(message)
+        self.action_btn.setEnabled(True)
+        self.later_btn.setText("Close")
+
+    def reject(self):
+        self._cancelled = True
+        super().reject()
+
+
 class MainWindow(QMainWindow):
     log_signal = Signal(str, str)     # message, level
     status_signal = Signal(str, int)  # text, percent (-1 = no change)
     batch_done = Signal()
+    update_checked = Signal(object)
 
     def __init__(self):
         super().__init__()
-        self._mica_enabled = False
-        self._mica_tried = False
         self.running = False
         self.paused = False
         self._config_dirty = False
+        self._update_checking = False
+        self._notified_update = None
 
         try:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("x3studios.AutoPostEngine")
@@ -525,31 +721,18 @@ class MainWindow(QMainWindow):
         self.db = HistoryManager()
         self.state = StateManager()
 
-        self.setStyleSheet(get_stylesheet(False))
+        self.setStyleSheet(get_stylesheet())
         self._build_ui()
 
         self.log_signal.connect(self._on_log, Qt.QueuedConnection)
         self.status_signal.connect(self._on_status, Qt.QueuedConnection)
         self.batch_done.connect(self._on_batch_done, Qt.QueuedConnection)
+        self.update_checked.connect(self._on_update_checked, Qt.QueuedConnection)
 
         self._load_config()
         self._navigate(0)
         QTimer.singleShot(150, self._check_recovery)
-
-    # ------------------------------------------------------------------ Mica
-    def showEvent(self, event):
-        super().showEvent(event)
-        if not self._mica_tried and MICA_AVAILABLE:
-            self._mica_tried = True
-            try:
-                ApplyMica(int(self.winId()), MicaTheme.DARK, MicaStyle.DEFAULT)
-                self.setAttribute(Qt.WA_TranslucentBackground, True)
-                self._mica_enabled = True
-                self.setStyleSheet(get_stylesheet(True))
-            except Exception as e:
-                logging.warning(f"Mica not available: {e}")
-                self._mica_enabled = False
-                self.setStyleSheet(get_stylesheet(False))
+        QTimer.singleShot(1800, self._auto_check_updates)
 
     # ------------------------------------------------------------------ UI
     def _build_ui(self):
@@ -568,14 +751,30 @@ class MainWindow(QMainWindow):
         side_layout.setContentsMargins(12, 18, 12, 14)
         side_layout.setSpacing(4)
 
+        brand_row = QHBoxLayout()
+        brand_row.setContentsMargins(6, 0, 0, 0)
+        brand_row.setSpacing(8)
+        logo_label = QLabel()
+        logo_path = os.path.join(app_dir(), "icon.png")
+        if not os.path.isfile(logo_path):
+            logo_path = os.path.join(os.path.dirname(__file__), "..", "icon.png")
+        if os.path.isfile(logo_path):
+            pixmap = QPixmap(logo_path)
+            if not pixmap.isNull():
+                logo_label.setPixmap(pixmap.scaled(
+                    26, 26, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                logo_label.setFixedSize(26, 26)
+                brand_row.addWidget(logo_label)
         brand = QLabel(APP_NAME)
         brand.setObjectName("brand")
-        brand.setStyleSheet("padding: 0 8px;")
-        side_layout.addWidget(brand)
+        brand.setWordWrap(True)
+        brand_row.addWidget(brand, 1)
+        side_layout.addLayout(brand_row)
         version = QLabel(f"Version {APP_VERSION}")
         version.setObjectName("captionDim")
-        version.setStyleSheet("padding: 0 8px 12px 8px;")
+        version.setStyleSheet("padding: 4px 8px 12px 8px;")
         side_layout.addWidget(version)
+        side_layout.addSpacing(6)
 
         self._nav_group = QButtonGroup(self)
         self._nav_group.setExclusive(True)
@@ -806,6 +1005,26 @@ class MainWindow(QMainWindow):
         about_layout.addWidget(about)
         layout.addWidget(about_card)
 
+        updates_card, updates_layout = make_card("Updates")
+        self.update_status = QLabel(f"Installed version: {APP_VERSION}")
+        self.update_status.setObjectName("caption")
+        self.update_status.setWordWrap(True)
+        updates_layout.addWidget(self.update_status)
+        self.auto_update_toggle = ToggleSwitch(True)
+        self.auto_update_toggle.toggled.connect(lambda _checked: self._save_config())
+        updates_layout.addWidget(make_row(
+            "Check automatically",
+            "Look for a new version when the app starts",
+            self.auto_update_toggle))
+        update_row = QHBoxLayout()
+        self.update_btn = QPushButton("Check for updates")
+        self.update_btn.setCursor(Qt.PointingHandCursor)
+        self.update_btn.clicked.connect(lambda: self._check_updates(True))
+        update_row.addWidget(self.update_btn)
+        update_row.addStretch()
+        updates_layout.addLayout(update_row)
+        layout.addWidget(updates_card)
+
         browser_card, browser_layout = make_card("Browser")
         self.browser_combo = make_combo(BROWSER_OPTIONS, "auto")
         self.browser_combo.currentIndexChanged.connect(self._on_browser_changed)
@@ -848,7 +1067,13 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ nav
     def _navigate(self, index):
+        if index < 0 or index >= self.stack.count():
+            return
         self.stack.setCurrentIndex(index)
+        page = self.stack.currentWidget()
+        if page is not None:
+            page.update()
+            self.stack.update()
         for i, btn in enumerate(self._nav_buttons):
             btn.setChecked(i == index)
         if index == 1:
@@ -967,6 +1192,7 @@ class MainWindow(QMainWindow):
             "autodel": self.autodel_toggle.isChecked(),
             "visibility": get_combo_value(self.visibility_combo),
             "browser": get_combo_value(self.browser_combo),
+            "auto_update": self.auto_update_toggle.isChecked(),
         }
         try:
             directory = os.path.dirname(self.config_path) or "."
@@ -1009,8 +1235,55 @@ class MainWindow(QMainWindow):
                 set_combo_value(self.browser_combo, browser)
                 self.tiktok.set_browser_preference(browser)
                 self.youtube.set_browser_preference(browser)
+            if "auto_update" in data:
+                self.auto_update_toggle.setChecked(bool(data["auto_update"]), animate=False)
         except Exception as e:
             logging.warning(f"Could not load config: {e}")
+
+    # ------------------------------------------------------------------ updates
+    def _auto_check_updates(self):
+        if self.auto_update_toggle.isChecked() and not self.running:
+            self._check_updates(manual=False)
+
+    def _check_updates(self, manual=True):
+        if self._update_checking:
+            return
+        self._update_checking = True
+        self._update_manual = bool(manual)
+        if manual:
+            self.update_status.setText("Checking for updates...")
+            self.update_btn.setEnabled(False)
+        threading.Thread(target=self._update_worker, daemon=True).start()
+
+    def _update_worker(self):
+        try:
+            result = updater.check_for_update(APP_VERSION)
+        except Exception as e:
+            result = e
+        self.update_checked.emit(result)
+
+    def _on_update_checked(self, result):
+        self._update_checking = False
+        self.update_btn.setEnabled(True)
+        manual = self._update_manual
+        if isinstance(result, Exception):
+            logging.info(f"Update check failed: {result}")
+            if manual:
+                self.update_status.setText(str(result))
+                QMessageBox.warning(self, "Update check failed", str(result))
+            return
+        if result is None:
+            self.update_status.setText(f"You have the latest version ({APP_VERSION}).")
+            if manual:
+                QMessageBox.information(
+                    self, "No updates", f"You have the latest version ({APP_VERSION})."
+                )
+            return
+        self.update_status.setText(f"Version {result['version']} is available.")
+        if not manual and self._notified_update == result["version"]:
+            return
+        self._notified_update = result["version"]
+        UpdateDialog(result, self).exec()
 
     # ------------------------------------------------------------------ recovery
     def _check_recovery(self):

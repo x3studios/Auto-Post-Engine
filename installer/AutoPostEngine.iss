@@ -1,6 +1,6 @@
 ; Inno Setup script for Auto Post Engine
 #ifndef MyAppVersion
-  #define MyAppVersion "0.0.5"
+  #define MyAppVersion "0.0.6"
 #endif
 
 #define MyAppName "Auto Post Engine"
@@ -27,6 +27,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+CloseApplications=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

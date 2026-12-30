@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![Version](https://img.shields.io/badge/version-v0.0.5-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-v0.0.6-blue?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64-0078D4?style=for-the-badge&logo=windows11&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 
@@ -15,7 +15,7 @@
 ## Install (recommended)
 
 1. Open the [Releases](../../releases/latest) page.
-2. Download **AutoPostEngine-0.0.5-Setup.exe**.
+2. Download **AutoPostEngine-0.0.6-Setup.exe**.
 3. Run it and follow the wizard.
 4. Start **Auto Post Engine** from the Start Menu or Desktop.
 
@@ -23,7 +23,7 @@ No Python. No terminal. FFmpeg is included.
 
 ## Portable version
 
-1. Download **AutoPostEngine-0.0.5-portable-win64.zip** from Releases.
+1. Download **AutoPostEngine-0.0.6-portable-win64.zip** from Releases.
 2. Unzip it to a folder.
 3. Run `AutoPostEngine.exe`.
 
@@ -40,6 +40,10 @@ On the first upload, a browser window opens. Sign in to TikTok or Google once. T
 
 Use **Pause** to pause between steps, and **Stop** to cancel the current job. History shows all finished jobs. **Export to TXT** saves a copy.
 
+## Updates
+
+Open **Settings > Updates** and click **Check for updates**. The app also checks when it starts. If a new version is ready, click **Download and install**. The installer runs silently and the app starts again. To turn off the startup check, switch off **Check automatically**. Portable copies download the new ZIP to your Downloads folder.
+
 ## Features
 
 - Upload to **YouTube** (YouTube Studio), **TikTok**, or both
@@ -48,7 +52,8 @@ Use **Pause** to pause between steps, and **Stop** to cancel the current job. Hi
 - Optional 9:16 vertical fit and 1.25x speed
 - Pause, stop, and queue recovery
 - History with text export
-- Windows 11 style dark UI with Mica backdrop when available
+- Self-updater: checks GitHub at startup and installs new versions
+- Clean dark UI with a solid background and clear controls
 - No stored passwords, keys, or tokens
 
 ## Build from source
@@ -61,7 +66,7 @@ python main.py
 ```
 
 FFmpeg must be in `bin\` or in `PATH` for development runs.
-Release builds are automatic: push a tag `v0.0.5` (or run the **Build and Release** workflow). The workflow downloads FFmpeg, builds the app with PyInstaller, makes the Inno Setup installer and the portable ZIP, and publishes the GitHub release.
+Release builds are automatic: push a tag `v0.0.6` (or run the **Build and Release** workflow). The workflow downloads FFmpeg, builds the app with PyInstaller, makes the Inno Setup installer and the portable ZIP, and publishes the GitHub release.
 
 ## Project layout
 
@@ -75,6 +80,7 @@ modules/uploader.py        TikTok upload (Selenium)
 modules/browser.py         Shared browser session
 modules/database.py        History (SQLite)
 modules/state_manager.py   Queue recovery
+modules/updater.py         Update check and silent install
 modules/paths.py           Portable/installed data paths
 installer/                 Inno Setup script
 .github/workflows/         Release build

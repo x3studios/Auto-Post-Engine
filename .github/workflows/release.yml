@@ -4,10 +4,12 @@ on:
   push:
     tags:
       - "v*"
+    branches:
+      - freebuff/5e2f8cce5644e3b281b19623
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to release (for example 0.0.5)"
+        description: "Version to release (for example 0.0.6)"
         required: false
         default: ""
 
@@ -70,7 +72,6 @@ jobs:
             --add-data "VERSION;." `
             --collect-all yt_dlp `
             --collect-all selenium `
-            --collect-all win32mica `
             main.py
           New-Item -ItemType Directory -Force -Path dist\AutoPostEngine\bin | Out-Null
           Copy-Item bin\ffmpeg.exe dist\AutoPostEngine\bin\ffmpeg.exe
@@ -104,13 +105,14 @@ jobs:
             - **AutoPostEngine-${{ steps.ver.outputs.version }}-Setup.exe** - Windows installer (Start Menu and Desktop shortcuts, uninstaller).
             - **AutoPostEngine-${{ steps.ver.outputs.version }}-portable-win64.zip** - Portable version. Unzip and run `AutoPostEngine.exe`.
 
-            What is new:
-            - Upload to YouTube, TikTok, or both.
-            - No stored passwords. Sign in once in the browser window that opens; the session is remembered.
-            - Faster downloads (MP4 streams, parallel fragments, retries).
-            - Fresh brand and clean data folders. No old profiles, configs, history, or logs.
-            - New Home layout: add links, pick options, press Start.
-            - FFmpeg is bundled. FFmpeg, history, and logs stay out of the source tree.
+            What is new in v${{ steps.ver.outputs.version }}:
+            - Fixed navigation: Home, History, and Settings pages now switch correctly on Windows.
+            - Removed the translucent window layer that could stop pages from repainting.
+            - New auto-updater: checks GitHub at startup, downloads the new installer, installs it, and restarts the app.
+            - Dropdown boxes now show a clear arrow. Sidebar has the app logo.
+            - General UI polish and stability fixes.
+            - Upload to YouTube, TikTok, or both. No stored passwords.
+            - Faster downloads and bundled FFmpeg.
           files: |
             dist/AutoPostEngine-${{ steps.ver.outputs.version }}-Setup.exe
             dist/AutoPostEngine-${{ steps.ver.outputs.version }}-portable-win64.zip
