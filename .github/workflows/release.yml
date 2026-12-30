@@ -2,12 +2,14 @@ name: Build and Release
 
 on:
   push:
+    branches:
+      - freebuff/5e2f8cce5644e3b281b19623
     tags:
       - "v*"
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to release (for example 0.0.6)"
+        description: "Version to release (for example 0.0.7)"
         required: false
         default: ""
 
@@ -104,13 +106,13 @@ jobs:
             - **AutoPostEngine-${{ steps.ver.outputs.version }}-portable-win64.zip** - Portable version. Unzip and run `AutoPostEngine.exe`.
 
             What is new in v${{ steps.ver.outputs.version }}:
-            - Fixed navigation: Home, History, and Settings pages now switch correctly on Windows.
-            - Removed the translucent window layer that could stop pages from repainting.
-            - New auto-updater: checks GitHub at startup, downloads the new installer, installs it, and restarts the app.
-            - Dropdown boxes now show a clear arrow. Sidebar has the app logo.
-            - General UI polish and stability fixes.
+            - All dialog titles, text, and status lines now come from one message builder, so they always match.
+            - Counts, versions, platform names, and error details are filled in at runtime.
+            - Batch status now shows the real result: finished, stopped, or finished with errors.
+            - Smooth animations: page fade and slide, animated sidebar highlight, eased progress bar, and fading action buttons.
+            - Update downloads can be cancelled without showing an error.
             - Upload to YouTube, TikTok, or both. No stored passwords.
-            - Faster downloads and bundled FFmpeg.
+            - Auto-updater, fixed page switching, and faster downloads with bundled FFmpeg.
           files: |
             dist/AutoPostEngine-${{ steps.ver.outputs.version }}-Setup.exe
             dist/AutoPostEngine-${{ steps.ver.outputs.version }}-portable-win64.zip

@@ -18,7 +18,7 @@ import ctypes
 
 from PySide6.QtCore import (
     Qt, Signal, QPropertyAnimation, QEasingCurve, Property, QSize, QTimer, QUrl,
-    QPointF
+    QPointF, QPoint, QRectF, QParallelAnimationGroup
 )
 from PySide6.QtGui import (
     QPainter, QColor, QPen, QIcon, QFont, QPalette, QDesktopServices, QPixmap
@@ -27,7 +27,8 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QLineEdit, QFrame, QPlainTextEdit, QScrollArea,
     QListWidget, QMessageBox, QComboBox, QProgressBar, QStackedWidget,
-    QButtonGroup, QAbstractItemView, QDialog
+    QButtonGroup, QAbstractItemView, QDialog, QGraphicsOpacityEffect,
+    QSizePolicy
 )
 
 from modules.paths import app_dir, data_dir, find_binary
@@ -38,6 +39,7 @@ from modules.youtube_uploader import YouTubeUploader
 from modules.database import HistoryManager
 from modules.state_manager import StateManager
 from modules import updater
+from gui import notices
 
 APP_NAME = "Auto Post Engine"
 
@@ -55,7 +57,7 @@ def _read_version():
                     return v
             except OSError:
                 pass
-    return "0.0.6"
+    return "0.0.0"
 
 
 APP_VERSION = _read_version()
@@ -229,9 +231,10 @@ def get_stylesheet():
         min-height: 38px;
         color: $TEXT2;
     }
-    QPushButton#nav:hover { background: rgba(255,255,255,0.06); color: #FFFFFF; }
+    QPushButton#nav:hover { background: transparent; color: #FFFFFF; }
+    QPushButton#nav:pressed { background: transparent; }
     QPushButton#nav:checked {
-        background: rgba(255,255,255,0.10);
+        background: transparent;
         color: #FFFFFF;
         font-weight: 600;
     }
@@ -308,10 +311,10 @@ class ToggleSwitch(QWidget):
         self.setCursor(Qt.PointingHandCursor)
 
         self._pos_anim = QPropertyAnimation(self, b"thumbX", self)
-        self._pos_anim.setDuration(150)
+        self._pos_anim.setDuration(180)
         self._pos_anim.setEasingCurve(QEasingCurve.OutCubic)
         self._fill_anim = QPropertyAnimation(self, b"fill", self)
-        self._fill_anim.setDuration(150)
+        self._fill_anim.setDuration(180)
         self._fill_anim.setEasingCurve(QEasingCurve.OutCubic)
 
     def _get_thumb_x(self):
@@ -449,6 +452,146 @@ class StyledComboBox(QComboBox):
         p.drawLine(QPointF(x, y + 2.0), QPointF(x + 4.0, y - 2.0))
 
 
+class NavButton(QPushButton):
+    """Sidebar button with an animated highlight and accent bar."""
+
+    def __init__(self, text, parent=None):
+        super().__init__(text, parent)
+        self.setObjectName("nav")
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self._checked_level = 0.0
+        self._hover_level = 0.0
+        self._check_anim = QPropertyAnimation(self, b"checkedLevel", self)
+        self._check_anim.setDuration(220)
+        self._check_anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._hover_anim = QPropertyAnimation(self, b"hoverLevel", self)
+        self._hover_anim.setDuration(160)
+        self._hover_anim.setEasingCurve(QEasingCurve.OutCubic)
+        self.toggled.connect(self._animate_check)
+
+    def _get_checked_level(self):
+        return self._checked_level
+
+    def _set_checked_level(self, value):
+        self._checked_level = max(0.0, min(1.0, float(value)))
+        self.update()
+
+    checkedLevel = Property(float, _get_checked_level, _set_checked_level)
+
+    def _get_hover_level(self):
+        return self._hover_level
+
+    def _set_hover_level(self, value):
+        self._hover_level = max(0.0, min(1.0, float(value)))
+        self.update()
+
+    hoverLevel = Property(float, _get_hover_level, _set_hover_level)
+
+    def _animate_check(self, checked):
+        self._check_anim.stop()
+        if not self.isVisible():
+            self._set_checked_level(1.0 if checked else 0.0)
+            return
+        self._check_anim.setStartValue(self._checked_level)
+        self._check_anim.setEndValue(1.0 if checked else 0.0)
+        self._check_anim.start()
+
+    def enterEvent(self, event):
+        self._hover_anim.stop()
+        self._hover_anim.setStartValue(self._hover_level)
+        self._hover_anim.setEndValue(1.0)
+        self._hover_anim.start()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self._hover_anim.stop()
+        self._hover_anim.setStartValue(self._hover_level)
+        self._hover_anim.setEndValue(0.0)
+        self._hover_anim.start()
+        super().leaveEvent(event)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        rect = self.rect().adjusted(0, 1, 0, -1)
+        level = self._checked_level
+        hover = self._hover_level
+        alpha = 0.10 * level + 0.05 * hover * (1.0 - level)
+        if alpha > 0.004:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 255, 255, int(255 * alpha)))
+            p.drawRoundedRect(rect, 6, 6)
+        if level > 0.01:
+            bar_h = max(8.0, (rect.height() - 14) * (0.55 + 0.45 * level))
+            bar_y = rect.center().y() - bar_h / 2.0
+            bar_color = QColor(ACCENT)
+            bar_color.setAlphaF(level)
+            p.setPen(Qt.NoPen)
+            p.setBrush(bar_color)
+            p.drawRoundedRect(QRectF(3.0, bar_y, 3.0, bar_h), 1.5, 1.5)
+        p.end()
+        super().paintEvent(event)
+
+
+class SmoothProgressBar(QWidget):
+    """Progress bar that eases to each new value."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._value = 0.0
+        self._shown = 0.0
+        self.setFixedHeight(6)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self._anim = QPropertyAnimation(self, b"shown", self)
+        self._anim.setDuration(280)
+        self._anim.setEasingCurve(QEasingCurve.OutCubic)
+
+    def _get_shown(self):
+        return self._shown
+
+    def _set_shown(self, value):
+        self._shown = max(0.0, min(100.0, float(value)))
+        self.update()
+
+    shown = Property(float, _get_shown, _set_shown)
+
+    def setRange(self, minimum, maximum):
+        pass
+
+    def setTextVisible(self, visible):
+        pass
+
+    def value(self):
+        return int(round(self._value))
+
+    def setValue(self, value, animate=True):
+        self._value = max(0.0, min(100.0, float(value)))
+        if animate and self.isVisible():
+            self._anim.stop()
+            self._anim.setStartValue(self._shown)
+            self._anim.setEndValue(self._value)
+            self._anim.start()
+        else:
+            self._anim.stop()
+            self._shown = self._value
+            self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h = self.width(), self.height()
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 20))
+        p.drawRoundedRect(QRectF(0, 0, w, h), h / 2.0, h / 2.0)
+        frac = self._shown / 100.0
+        if frac > 0.001 and w > 0:
+            fill_w = max(float(h), w * frac)
+            p.setBrush(QColor(ACCENT))
+            p.drawRoundedRect(QRectF(0, 0, fill_w, h), h / 2.0, h / 2.0)
+        p.end()
+
+
 def make_combo(options, current=None):
     """options: list of (label, value)."""
     combo = StyledComboBox()
@@ -494,6 +637,7 @@ VISIBILITY_OPTIONS = [
     ("Unlisted", "unlisted"),
     ("Private", "private"),
 ]
+PLATFORM_LABELS = {value: label for label, value in PLATFORM_OPTIONS}
 
 
 class UpdateDialog(QDialog):
@@ -502,14 +646,17 @@ class UpdateDialog(QDialog):
     progress_signal = Signal(int, int)
     done_signal = Signal(str)
     error_signal = Signal(str)
+    cancelled_signal = Signal()
 
     def __init__(self, info, parent=None):
         super().__init__(parent)
         self.info = info
         self._cancelled = False
+        self._busy = False
         self._dest = None
         self._action = "page"
-        self.setWindowTitle("Update Auto Post Engine")
+        self._base_action_text = ""
+        self.setWindowTitle(f"Update {APP_NAME}")
         self.setModal(True)
         self.setMinimumWidth(500)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
@@ -518,20 +665,19 @@ class UpdateDialog(QDialog):
         layout.setContentsMargins(24, 22, 24, 20)
         layout.setSpacing(12)
 
-        title = QLabel("Update available")
+        available = notices.update_available(info["version"], APP_VERSION)
+        title = QLabel(available.title)
         title.setObjectName("pageTitle")
         layout.addWidget(title)
 
-        info_label = QLabel(
-            f"Version {info['version']} is available. You have version {APP_VERSION}."
-        )
+        info_label = QLabel(available.text)
         info_label.setObjectName("pageSubtitle")
         info_label.setWordWrap(True)
         layout.addWidget(info_label)
 
         notes = QPlainTextEdit()
         notes.setReadOnly(True)
-        notes.setPlainText((info.get("notes") or "A new version is ready to install.")[:4000])
+        notes.setPlainText((info.get("notes") or "This release has no notes.")[:4000])
         notes.setFixedHeight(170)
         layout.addWidget(notes)
 
@@ -540,10 +686,7 @@ class UpdateDialog(QDialog):
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
 
-        self.progress = QProgressBar()
-        self.progress.setRange(0, 100)
-        self.progress.setValue(0)
-        self.progress.setTextVisible(False)
+        self.progress = SmoothProgressBar()
         self.progress.setVisible(False)
         layout.addWidget(self.progress)
 
@@ -551,11 +694,13 @@ class UpdateDialog(QDialog):
         buttons.setSpacing(8)
         buttons.addStretch()
         self.later_btn = QPushButton("Later")
-        self.later_btn.clicked.connect(self.reject)
+        self.later_btn.setCursor(Qt.PointingHandCursor)
+        self.later_btn.clicked.connect(self._on_later)
         buttons.addWidget(self.later_btn)
         self.action_btn = QPushButton()
         self.action_btn.setObjectName("accent")
         self.action_btn.setMinimumWidth(180)
+        self.action_btn.setCursor(Qt.PointingHandCursor)
         self.action_btn.clicked.connect(self._start)
         buttons.addWidget(self.action_btn)
         layout.addLayout(buttons)
@@ -565,20 +710,27 @@ class UpdateDialog(QDialog):
         self.progress_signal.connect(self._on_progress)
         self.done_signal.connect(self._on_done)
         self.error_signal.connect(self._on_error)
+        self.cancelled_signal.connect(self._on_cancelled)
 
     def _choose_action(self):
+        version = self.info["version"]
         if updater.is_installed() and self.info.get("setup_url"):
             self._action = "install"
-            self.action_btn.setText("Download and install")
+            self._base_action_text = "Download and install"
+            self.status.setText(f"This installs version {version} and restarts the app.")
         elif updater.is_portable() and (self.info.get("portable_url") or self.info.get("setup_url")):
             self._action = "portable"
-            self.action_btn.setText("Download update")
+            self._base_action_text = "Download update"
+            self.status.setText(f"This downloads version {version} as a ZIP file.")
         else:
             self._action = "page"
-            self.action_btn.setText("Open download page")
+            self._base_action_text = "Open download page"
             self.status.setText("Automatic install works in the installed Windows app.")
+        self.action_btn.setText(self._base_action_text)
 
     def _start(self):
+        if self._busy:
+            return
         if self._action == "page":
             QDesktopServices.openUrl(QUrl(self.info.get("page_url") or updater.RELEASES_URL))
             self.accept()
@@ -595,11 +747,12 @@ class UpdateDialog(QDialog):
             self._on_error("This update has no download file.")
             return
         self._dest = dest
+        self._busy = True
         self.action_btn.setEnabled(False)
         self.later_btn.setText("Cancel")
         self.progress.setVisible(True)
-        self.progress.setValue(0)
-        self.status.setText("Downloading update...")
+        self.progress.setValue(0, animate=False)
+        self.status.setText(f"Downloading version {self.info['version']}...")
         self._cancelled = False
         threading.Thread(target=self._download_worker, args=(url, dest), daemon=True).start()
 
@@ -612,36 +765,53 @@ class UpdateDialog(QDialog):
             )
             self.done_signal.emit(dest)
         except Exception as e:
-            self.error_signal.emit(str(e))
+            if self._cancelled:
+                self.cancelled_signal.emit()
+            else:
+                self.error_signal.emit(str(e))
 
     def _on_progress(self, done, total):
         mb_done = done / (1024 * 1024)
         if total > 0:
-            self.progress.setValue(max(0, min(100, int(done / total * 100))))
+            self.progress.setValue(int(done / total * 100))
             self.status.setText(
-                f"Downloading update... {mb_done:.1f} of {total / (1024 * 1024):.1f} MB"
+                f"Downloading version {self.info['version']}... "
+                f"{mb_done:.1f} of {total / (1024 * 1024):.1f} MB"
             )
         else:
-            self.status.setText(f"Downloading update... {mb_done:.1f} MB")
+            self.status.setText(
+                f"Downloading version {self.info['version']}... {mb_done:.1f} MB"
+            )
+
+    def _reset_buttons(self, action_text):
+        self._busy = False
+        self.action_btn.setEnabled(True)
+        self.action_btn.setText(action_text)
+        self.later_btn.setEnabled(True)
+        self.later_btn.setText("Later")
 
     def _on_done(self, path):
+        version = self.info["version"]
         if self._action == "install":
             self.progress.setValue(100)
-            self.status.setText("Installing update. The app will restart by itself...")
+            self.status.setText(
+                f"Installing version {version}. The app will restart by itself..."
+            )
             relaunch = sys.executable if updater.is_installed() else None
             if updater.launch_installer(path, relaunch):
                 self.later_btn.setEnabled(False)
                 self.action_btn.setEnabled(False)
                 QTimer.singleShot(300, self._quit_for_update)
             else:
-                self._on_error(
+                self._reset_buttons("Try again")
+                self.later_btn.setText("Close")
+                self.status.setText(
                     "Could not start the installer. Open this file yourself:\n" + path
                 )
             return
 
-        self.status.setText(f"Update saved to:\n{path}")
-        self.action_btn.setEnabled(True)
-        self.action_btn.setText("Open folder")
+        self._reset_buttons("Open folder")
+        self.status.setText(f"Version {version} saved to:\n{path}")
         try:
             self.action_btn.clicked.disconnect()
         except Exception:
@@ -650,9 +820,9 @@ class UpdateDialog(QDialog):
             lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
         )
         QMessageBox.information(
-            self, "Update downloaded",
-            "The new version is saved. Close this app, then replace your app files "
-            "with the files in the ZIP.\n\n" + path,
+            self, f"Update {version} downloaded",
+            f"Version {version} is saved in this file:\n{path}\n\n"
+            "Close the app, then replace the old app files with the files in the ZIP.",
         )
 
     def _quit_for_update(self):
@@ -667,9 +837,26 @@ class UpdateDialog(QDialog):
             app.quit()
 
     def _on_error(self, message):
-        self.status.setText(message)
-        self.action_btn.setEnabled(True)
+        notice = notices.update_download_failed(message)
+        self._reset_buttons("Try again")
         self.later_btn.setText("Close")
+        self.progress.setVisible(False)
+        self.status.setText(notice.status)
+
+    def _on_cancelled(self):
+        self._cancelled = False
+        self._reset_buttons(self._base_action_text)
+        self.progress.setVisible(False)
+        self.status.setText(notices.update_cancelled().status)
+
+    def _on_later(self):
+        if self._busy:
+            self._cancelled = True
+            self.later_btn.setEnabled(False)
+            self.later_btn.setText("Cancelling...")
+            self.status.setText("Cancelling the download...")
+            return
+        self.reject()
 
     def reject(self):
         self._cancelled = True
@@ -780,10 +967,7 @@ class MainWindow(QMainWindow):
         self._nav_group.setExclusive(True)
         self._nav_buttons = []
         for index, text in enumerate(("Home", "History", "Settings")):
-            btn = QPushButton(text)
-            btn.setObjectName("nav")
-            btn.setCheckable(True)
-            btn.setCursor(Qt.PointingHandCursor)
+            btn = NavButton(text)
             btn.clicked.connect(lambda checked=False, i=index: self._navigate(i))
             self._nav_group.addButton(btn)
             self._nav_buttons.append(btn)
@@ -940,10 +1124,8 @@ class MainWindow(QMainWindow):
         actions.addWidget(self.stop_btn, 1)
         layout.addLayout(actions)
 
-        self.progress = QProgressBar()
-        self.progress.setRange(0, 100)
-        self.progress.setValue(0)
-        self.progress.setTextVisible(False)
+        self.progress = SmoothProgressBar()
+        self.progress.setValue(0, animate=False)
         layout.addWidget(self.progress)
         self.status_text = QLabel("Ready. Add a link to begin.")
         self.status_text.setObjectName("statusText")
@@ -1069,15 +1251,109 @@ class MainWindow(QMainWindow):
     def _navigate(self, index):
         if index < 0 or index >= self.stack.count():
             return
+        previous = self.stack.currentIndex()
         self.stack.setCurrentIndex(index)
         page = self.stack.currentWidget()
         if page is not None:
             page.update()
             self.stack.update()
+            if index != previous:
+                self._animate_page_in(page)
         for i, btn in enumerate(self._nav_buttons):
             btn.setChecked(i == index)
         if index == 1:
             self._refresh_history()
+
+    def _animate_page_in(self, page):
+        old_anim = getattr(self, "_page_anim", None)
+        if old_anim is not None:
+            old_anim.stop()
+        old_page = getattr(self, "_animated_page", None)
+        if old_page is not None and old_page is not page:
+            old_page.setGraphicsEffect(None)
+            old_page.move(0, 0)
+        self._animated_page = page
+        if not self.isVisible():
+            return
+        effect = QGraphicsOpacityEffect(page)
+        page.setGraphicsEffect(effect)
+        fade = QPropertyAnimation(effect, b"opacity", self)
+        fade.setDuration(260)
+        fade.setStartValue(0.0)
+        fade.setEndValue(1.0)
+        fade.setEasingCurve(QEasingCurve.OutCubic)
+        slide = QPropertyAnimation(page, b"pos", self)
+        slide.setDuration(260)
+        slide.setStartValue(QPoint(0, 12))
+        slide.setEndValue(QPoint(0, 0))
+        slide.setEasingCurve(QEasingCurve.OutCubic)
+        group = QParallelAnimationGroup(self)
+        group.addAnimation(fade)
+        group.addAnimation(slide)
+
+        def finish():
+            if self._animated_page is page:
+                if page.graphicsEffect() is effect:
+                    page.setGraphicsEffect(None)
+                page.move(0, 0)
+                self._animated_page = None
+
+        group.finished.connect(finish)
+        self._page_anim = group
+        page.move(0, 12)
+        group.start()
+
+    def _fade_in(self, widget, duration=220):
+        if not hasattr(self, "_fade_anims"):
+            self._fade_anims = []
+        widget.setVisible(True)
+        effect = QGraphicsOpacityEffect(widget)
+        widget.setGraphicsEffect(effect)
+        anim = QPropertyAnimation(effect, b"opacity", widget)
+        anim.setDuration(duration)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.OutCubic)
+
+        def finish():
+            if widget.graphicsEffect() is effect:
+                widget.setGraphicsEffect(None)
+
+        anim.finished.connect(finish)
+        self._fade_anims.append(anim)
+        self._fade_anims = self._fade_anims[-6:]
+        widget._fade_anim = anim
+        anim.start()
+
+    def _hide_widget(self, widget):
+        anim = getattr(widget, "_fade_anim", None)
+        if anim is not None:
+            anim.stop()
+        widget.setGraphicsEffect(None)
+        widget.setVisible(False)
+
+    def _show_notice(self, notice, update_status_bar=True):
+        """Show a notice. Title, body and status text come from one object."""
+        if update_status_bar:
+            self._on_status(notice.status, -1)
+        box = QMessageBox(self)
+        box.setWindowTitle(notice.title)
+        box.setText(notice.text)
+        icons = {
+            "info": QMessageBox.Information,
+            "success": QMessageBox.Information,
+            "warning": QMessageBox.Warning,
+            "question": QMessageBox.Question,
+            "error": QMessageBox.Critical,
+        }
+        box.setIcon(icons.get(notice.kind, QMessageBox.Information))
+        if notice.kind == "question":
+            box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+            box.setDefaultButton(QMessageBox.Yes)
+            return box.exec() == QMessageBox.Yes
+        box.setStandardButtons(QMessageBox.Ok)
+        box.exec()
+        return True
 
     # ------------------------------------------------------------------ logging
     def _log(self, message, level="info"):
@@ -1106,36 +1382,49 @@ class MainWindow(QMainWindow):
         if not raw:
             return
         added = 0
+        skipped = 0
+        invalid = 0
         for line in raw.split():
             url = line.strip()
             if not (url.startswith("http://") or url.startswith("https://")):
-                QMessageBox.warning(self, "Invalid link", f"This is not a valid link:\n{url}")
+                self._show_notice(notices.invalid_link(url))
+                invalid += 1
                 continue
             if self.db.check_exists(url):
-                reply = QMessageBox.question(
-                    self, "Already in history",
-                    "This link is already in your history. Add it again?",
-                    QMessageBox.Yes | QMessageBox.No,
-                )
-                if reply != QMessageBox.Yes:
+                if not self._show_notice(notices.duplicate_link(url)):
+                    skipped += 1
                     continue
             self.queue_list.addItem(url)
             added += 1
+        parts = []
         if added:
             self.url_input.clear()
             self._update_queue_buttons()
-            self.status_text.setText(f"Added {added} link(s). Press Start to begin.")
+            parts.append(f"Added {notices.plural(added, 'link')}.")
+        if skipped:
+            parts.append(f"Skipped {notices.plural(skipped, 'link')} already in history.")
+        if invalid:
+            parts.append(f"Skipped {notices.plural(invalid, 'invalid link')}.")
+        if parts:
+            self.status_text.setText(" ".join(parts))
 
     def _remove_selected(self):
+        removed = len(self.queue_list.selectedItems())
         for item in self.queue_list.selectedItems():
             self.queue_list.takeItem(self.queue_list.row(item))
         self._update_queue_buttons()
+        if removed:
+            self.status_text.setText(f"Removed {notices.plural(removed, 'link')}.")
 
     def _clear_queue(self):
         if self.running:
             return
+        count = self.queue_list.count()
+        if not count:
+            return
         self.queue_list.clear()
         self._update_queue_buttons()
+        self.status_text.setText(f"Cleared {notices.plural(count, 'link')}.")
 
     # ------------------------------------------------------------------ history
     def _refresh_history(self):
@@ -1143,32 +1432,45 @@ class MainWindow(QMainWindow):
         if not rows:
             self.history_output.setPlainText("No history yet. Finished jobs appear here.")
             return
-        lines = [f"{'Date':<20} | {'Platform':<8} | {'Status':<10} | Title", "-" * 88]
+        labels = {"youtube": "YouTube", "tiktok": "TikTok", "both": "YouTube + TikTok"}
+        lines = [f"{'Date':<20} | {'Platform':<16} | {'Status':<10} | Title", "-" * 96]
         for url, title, date, _account, status, _path, platform in rows:
+            shown_platform = labels.get((platform or "").lower(), platform or "-")
             lines.append(
-                f"{(date or ''):<20} | {(platform or '-'):<8} | {(status or ''):<10} | "
+                f"{(date or ''):<20} | {shown_platform:<16} | {(status or ''):<10} | "
                 f"{title or url}"
             )
         self.history_output.setPlainText("\n".join(lines))
 
     def _export_history(self):
         path = os.path.join(self.base_dir, "history_export.txt")
-        if self.db.export_to_txt(path):
-            self._log(f"History exported to {path}")
-            QMessageBox.information(self, "Export complete", f"History saved to:\n{path}")
+        detail = ""
+        try:
+            ok = self.db.export_to_txt(path)
+        except Exception as e:
+            ok = False
+            detail = str(e)
+        if ok:
+            notice = notices.export_done(path)
+            self._log(notice.status, "success")
+            self._show_notice(notice)
         else:
-            QMessageBox.warning(self, "Export failed", "Could not save the history file.")
+            notice = notices.export_failed(detail)
+            self._log(notice.status, "error")
+            self._show_notice(notice)
 
     def _clear_history(self):
-        reply = QMessageBox.question(
-            self, "Clear history",
-            "Remove all entries from history? This cannot be undone.",
-            QMessageBox.Yes | QMessageBox.No,
-        )
-        if reply == QMessageBox.Yes:
-            self.db.clear_history()
-            self._refresh_history()
-            self._log("History cleared.")
+        rows = self.db.get_all_history()
+        if not rows:
+            self._show_notice(notices.history_empty())
+            return
+        if not self._show_notice(notices.clear_history(len(rows))):
+            return
+        self.db.clear_history()
+        self._refresh_history()
+        done = notices.history_cleared(len(rows))
+        self._log(done.status, "success")
+        self._on_status(done.status, -1)
 
     def _open_data_folder(self):
         QDesktopServices.openUrl(QUrl.fromLocalFile(self.base_dir))
@@ -1253,6 +1555,7 @@ class MainWindow(QMainWindow):
         if manual:
             self.update_status.setText("Checking for updates...")
             self.update_btn.setEnabled(False)
+            self.update_btn.setText("Checking...")
         threading.Thread(target=self._update_worker, daemon=True).start()
 
     def _update_worker(self):
@@ -1265,21 +1568,23 @@ class MainWindow(QMainWindow):
     def _on_update_checked(self, result):
         self._update_checking = False
         self.update_btn.setEnabled(True)
+        self.update_btn.setText("Check for updates")
         manual = self._update_manual
         if isinstance(result, Exception):
-            logging.info(f"Update check failed: {result}")
+            notice = notices.update_check_failed(result)
+            logging.info(notice.status)
+            self.update_status.setText(notice.status)
             if manual:
-                self.update_status.setText(str(result))
-                QMessageBox.warning(self, "Update check failed", str(result))
+                self._show_notice(notice, update_status_bar=False)
             return
         if result is None:
-            self.update_status.setText(f"You have the latest version ({APP_VERSION}).")
+            notice = notices.up_to_date(APP_VERSION)
+            self.update_status.setText(notice.text)
             if manual:
-                QMessageBox.information(
-                    self, "No updates", f"You have the latest version ({APP_VERSION})."
-                )
+                self._show_notice(notice, update_status_bar=False)
             return
-        self.update_status.setText(f"Version {result['version']} is available.")
+        notice = notices.update_available(result["version"], APP_VERSION)
+        self.update_status.setText(notice.text)
         if not manual and self._notified_update == result["version"]:
             return
         self._notified_update = result["version"]
@@ -1294,15 +1599,13 @@ class MainWindow(QMainWindow):
         if not (state.get("active") and queue):
             self.state.clear_state()
             return
-        reply = QMessageBox.question(
-            self, "Restore queue",
-            f"A previous session stopped early. Restore {len(queue)} link(s) to the queue?",
-            QMessageBox.Yes | QMessageBox.No,
-        )
-        if reply == QMessageBox.Yes:
+        if self._show_notice(notices.restore_queue(len(queue))):
             for url in queue:
                 self.queue_list.addItem(str(url))
             self._update_queue_buttons()
+            self.status_text.setText(
+                f"Restored {notices.plural(len(queue), 'link')} to the queue."
+            )
             self._log("Previous queue restored.")
         else:
             self.state.clear_state()
@@ -1313,15 +1616,14 @@ class MainWindow(QMainWindow):
             return
         queue = [self.queue_list.item(i).text() for i in range(self.queue_list.count())]
         if not queue:
-            QMessageBox.information(self, "Queue is empty", "Add at least one YouTube link first.")
+            self._show_notice(notices.queue_empty())
             return
 
         platform = get_combo_value(self.platform_combo) or "youtube"
-        if platform in ("youtube", "both", "tiktok") and not self.tiktok.driver:
-            pass  # browsers start on demand
 
         self.running = True
         self.paused = False
+        self._batch_summary = None
         self.downloader.reset()
         self.processor.reset()
         self.tiktok.reset()
@@ -1330,14 +1632,14 @@ class MainWindow(QMainWindow):
 
         self._save_config()
 
-        self.start_btn.setVisible(False)
-        self.pause_btn.setVisible(True)
+        self._hide_widget(self.start_btn)
+        self._fade_in(self.pause_btn)
         self.pause_btn.setText("Pause")
-        self.stop_btn.setVisible(True)
+        self._fade_in(self.stop_btn)
         self.add_btn.setEnabled(False)
         self.remove_btn.setEnabled(False)
         self.clear_btn.setEnabled(False)
-        self.progress.setValue(0)
+        self.progress.setValue(0, animate=False)
 
         config = {
             "queue": queue,
@@ -1351,7 +1653,7 @@ class MainWindow(QMainWindow):
             "autodel": self.autodel_toggle.isChecked(),
             "visibility": get_combo_value(self.visibility_combo) or "public",
         }
-        self._log(f"Batch started: {len(queue)} link(s).")
+        self._log(f"Batch started: {notices.plural(len(queue), 'link')}.")
         threading.Thread(target=self._batch_work, args=(config,), daemon=True).start()
 
     def _toggle_pause(self):
@@ -1360,10 +1662,12 @@ class MainWindow(QMainWindow):
         self.paused = not self.paused
         if self.paused:
             self.pause_btn.setText("Resume")
-            self._log("Paused. The current step will finish first.")
+            self._log("Pause requested. The current step will finish first.")
+            self._on_status("Pausing after the current step...", -1)
         else:
             self.pause_btn.setText("Pause")
             self._log("Resumed.")
+            self._on_status("Resumed.", -1)
 
     def _stop(self):
         if not self.running:
@@ -1375,6 +1679,7 @@ class MainWindow(QMainWindow):
         self.tiktok.cancel()
         self.youtube.cancel()
         self._log("Stopping...")
+        self._on_status("Stopping...", -1)
 
     def _wait_if_paused(self):
         while self.paused and self.running:
@@ -1389,7 +1694,12 @@ class MainWindow(QMainWindow):
             targets.append("youtube")
         if platform in ("tiktok", "both"):
             targets.append("tiktok")
+        target_names = {"youtube": "YouTube", "tiktok": "TikTok"}
+        platform_label = PLATFORM_LABELS.get(platform, platform)
 
+        ok_jobs = 0
+        failed_jobs = 0
+        crashed = False
         completed = False
         try:
             for i, url in enumerate(queue):
@@ -1420,11 +1730,13 @@ class MainWindow(QMainWindow):
 
                 self.downloader.reset()
                 filepath = self.downloader.download_video(url, progress_callback=download_progress)
+                if not self.running:
+                    break
                 if not filepath or not os.path.isfile(filepath):
-                    if not self.running:
-                        break
-                    self._log(self.downloader.last_error or "Download failed.", "error")
-                    self.status_signal.emit("Download failed.", -1)
+                    notice = notices.download_failed(self.downloader.last_error)
+                    self._log(notice.status, "error")
+                    self.status_signal.emit(notice.status, -1)
+                    failed_jobs += 1
                     continue
                 video_title = config["title"] or self.downloader.last_title or "Untitled"
                 self._log(f"Downloaded: {os.path.basename(filepath)}")
@@ -1445,13 +1757,15 @@ class MainWindow(QMainWindow):
                     filepath, config["dur"], config["crop"], config["speed"],
                     progress_callback=process_progress,
                 )
+                if not self.running:
+                    break
                 if not parts:
-                    if not self.running:
-                        break
-                    self._log(self.processor.last_error or "Processing failed.", "error")
-                    self.status_signal.emit("Processing failed.", -1)
+                    notice = notices.processing_failed(self.processor.last_error)
+                    self._log(notice.status, "error")
+                    self.status_signal.emit(notice.status, -1)
+                    failed_jobs += 1
                     continue
-                self._log(f"Ready: {len(parts)} part(s).")
+                self._log(f"Ready: {notices.plural(len(parts), 'part')}.")
 
                 # ---------------- upload (70-100%)
                 failed = 0
@@ -1468,8 +1782,13 @@ class MainWindow(QMainWindow):
 
                             part_label = f"Part {j+1}/{len(parts)}" if len(parts) > 1 else "Video"
                             part_title = f"{video_title} ({part_label})" if len(parts) > 1 else video_title
+                            target_name = target_names.get(target, target)
                             self.state.save_state(queue, i, f"upload-{target}")
-                            self._log(f"Uploading {part_label} to {target.title()}...")
+                            self.status_signal.emit(
+                                f"Uploading {part_label} to {target_name}...",
+                                70 + int(op_index / max(1, total_ops) * 30),
+                            )
+                            self._log(f"Uploading {part_label} to {target_name}...")
 
                             def upload_progress(pct, msg, op_index=op_index):
                                 if msg:
@@ -1493,13 +1812,12 @@ class MainWindow(QMainWindow):
                             if not self.running:
                                 break
                             if ok:
-                                self._log(f"Uploaded {part_label} to {target.title()}.", "success")
+                                self._log(f"Uploaded {part_label} to {target_name}.", "success")
                             else:
                                 failed += 1
-                                self._log(
-                                    f"{target.title()} upload failed: {uploader.last_error or 'unknown error'}",
-                                    "error",
-                                )
+                                notice = notices.upload_failed(target_name, uploader.last_error)
+                                self._log(notice.status, "error")
+                                self.status_signal.emit(notice.status, -1)
                             op_index += 1
 
                 if not self.running:
@@ -1507,18 +1825,27 @@ class MainWindow(QMainWindow):
 
                 if targets:
                     status = "Posted" if failed == 0 else "Failed"
-                    platform_label = platform if platform != "none" else ""
+                    db_platform = platform_label
                 else:
                     status = "Processed"
-                    platform_label = ""
+                    db_platform = ""
 
                 if failed == 0:
-                    self.db.add_entry(url, video_title, "", status=status, platform=platform_label)
-                    self.status_signal.emit("", 100)
+                    ok_jobs += 1
+                    self.db.add_entry(url, video_title, "", status=status, platform=db_platform)
+                    self.status_signal.emit(f"Job {i+1} done: {status}.", 100)
                     self._log(f"Job {i+1} finished: {status}.", "success")
                 else:
-                    self._log(f"Job {i+1} finished with {failed} failed upload(s).", "error")
-                    self.status_signal.emit("Some uploads failed. See the log.", -1)
+                    failed_jobs += 1
+                    self._log(
+                        f"Job {i+1} finished with {notices.plural(failed, 'failed upload')}.",
+                        "error",
+                    )
+                    self.status_signal.emit(
+                        f"{notices.plural(failed, 'upload')} failed for job {i+1}. "
+                        "See the Activity log.",
+                        -1,
+                    )
 
                 if config["autodel"]:
                     for part in parts:
@@ -1539,6 +1866,7 @@ class MainWindow(QMainWindow):
 
             completed = self.running
         except Exception as e:
+            crashed = True
             logging.exception("Batch crashed")
             self._log(f"Unexpected error: {e}", "error")
         finally:
@@ -1546,20 +1874,29 @@ class MainWindow(QMainWindow):
             self.paused = False
             if completed:
                 self.state.clear_state()
+            self._batch_summary = {
+                "total": len(queue),
+                "ok": ok_jobs,
+                "failed": failed_jobs,
+                "stopped": not completed and not crashed,
+                "crashed": crashed,
+            }
             self.batch_done.emit()
 
     def _on_batch_done(self):
-        self.start_btn.setVisible(True)
-        self.pause_btn.setVisible(False)
-        self.stop_btn.setVisible(False)
+        self._hide_widget(self.pause_btn)
+        self._hide_widget(self.stop_btn)
+        self._fade_in(self.start_btn)
         self.add_btn.setEnabled(True)
         self.clear_btn.setEnabled(True)
         self._update_queue_buttons()
         self.pause_btn.setText("Pause")
-        if self.progress.value() >= 100:
-            self.status_signal.emit("Finished.", 100)
-        else:
-            self.status_signal.emit("Stopped. Ready for a new batch.", -1)
+        summary = self._batch_summary or {
+            "total": 0, "ok": 0, "failed": 0, "stopped": True, "crashed": False,
+        }
+        level, text = notices.batch_result(**summary)
+        self._on_log(text, level)
+        self._on_status(text, -1)
 
     # ------------------------------------------------------------------ exit
     def closeEvent(self, event):

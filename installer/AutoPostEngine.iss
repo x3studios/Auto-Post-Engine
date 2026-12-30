@@ -1,6 +1,6 @@
 ; Inno Setup script for Auto Post Engine
 #ifndef MyAppVersion
-  #define MyAppVersion "0.0.6"
+  #define MyAppVersion "0.0.7"
 #endif
 
 #define MyAppName "Auto Post Engine"

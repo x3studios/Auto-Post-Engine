@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![Version](https://img.shields.io/badge/version-v0.0.6-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-v0.0.7-blue?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64-0078D4?style=for-the-badge&logo=windows11&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 
@@ -15,7 +15,7 @@
 ## Install (recommended)
 
 1. Open the [Releases](../../releases/latest) page.
-2. Download **AutoPostEngine-0.0.6-Setup.exe**.
+2. Download **AutoPostEngine-0.0.7-Setup.exe**.
 3. Run it and follow the wizard.
 4. Start **Auto Post Engine** from the Start Menu or Desktop.
 
@@ -23,7 +23,7 @@ No Python. No terminal. FFmpeg is included.
 
 ## Portable version
 
-1. Download **AutoPostEngine-0.0.6-portable-win64.zip** from Releases.
+1. Download **AutoPostEngine-0.0.7-portable-win64.zip** from Releases.
 2. Unzip it to a folder.
 3. Run `AutoPostEngine.exe`.
 
@@ -53,7 +53,8 @@ Open **Settings > Updates** and click **Check for updates**. The app also checks
 - Pause, stop, and queue recovery
 - History with text export
 - Self-updater: checks GitHub at startup and installs new versions
-- Clean dark UI with a solid background and clear controls
+- Clean dark UI with a solid background, clear controls, and smooth animations
+- Dialog titles, text, and status lines always match the action
 - No stored passwords, keys, or tokens
 
 ## Build from source
@@ -66,7 +67,7 @@ python main.py
 ```
 
 FFmpeg must be in `bin\` or in `PATH` for development runs.
-Release builds are automatic: push a tag `v0.0.6` (or run the **Build and Release** workflow). The workflow downloads FFmpeg, builds the app with PyInstaller, makes the Inno Setup installer and the portable ZIP, and publishes the GitHub release.
+Release builds are automatic: push a tag `v0.0.7` (or run the **Build and Release** workflow). The workflow downloads FFmpeg, builds the app with PyInstaller, makes the Inno Setup installer and the portable ZIP, and publishes the GitHub release.
 
 ## Project layout
 
