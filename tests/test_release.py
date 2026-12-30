@@ -58,6 +58,94 @@ class PipelineTests(unittest.TestCase):
 
 
 class WindowTests(unittest.TestCase):
+    def test_setup_skip_and_sections(self):
+        w=self.window
+        self.assertFalse(w.setup_complete)
+        wizard=app.SetupWizard(w)
+        wizard.show()
+        wizard.skip.click()
+        self.assertTrue(w.setup_complete)
+        w.setup_complete=False
+        w._load_config()
+        self.assertTrue(w.setup_complete)
+        with patch.object(w,"open_setup") as launch, patch.object(w,"_check_recovery"):
+            w.begin_session()
+            launch.assert_not_called()
+        for i in range(4):
+            w.queue_sections.group.button(i).click()
+            self.assertEqual([j for j,p in enumerate(w.queue_sections.panels)
+                              if not p.isHidden()],[i])
+
+    def test_setup_verified_by_slot(self):
+        w=self.window
+        wizard=app.SetupWizard(w)
+        wizard.show()
+        app.set_combo_value(wizard.slot,"2")
+        wizard.next.click()
+        for name in ("youtube","tiktok"):
+            with patch.object(w,name) as session:
+                session.cancelled=False
+                session.last_error=None
+                session.start.return_value=session.ensure_logged_in.return_value=True
+                wizard.rows[name][1].click()
+                for i in range(100):
+                    QTest.qWait(10)
+                    if wizard.session is None:
+                        break
+                session.select_profile.assert_any_call("2")
+                session.upload_video.assert_not_called()
+                self.assertIn(wizard.key(name),wizard.verified)
+        wizard.back.click()
+        app.set_combo_value(wizard.slot,"3")
+        wizard.next.click()
+        self.assertEqual(wizard.rows["youtube"][0].text(),"Optional")
+        wizard.next.click()
+        app.set_combo_value(wizard.destination,"both")
+        self.assertFalse(wizard.visibility_row.isHidden())
+        self.assertIn("YouTube and TikTok",wizard.summary.text())
+        wizard.next.click()
+        self.assertEqual(w.profile.currentData(),"3")
+        self.assertEqual(w.platform_combo.currentData(),"both")
+        self.assertTrue(w.setup_complete)
+
+    def test_cancel_setup_sign_in(self):
+        import threading
+        w=self.window
+        wizard=app.SetupWizard(w)
+        wizard.show()
+        wizard.next.click()
+        with patch.object(w,"youtube") as session:
+            gate=threading.Event()
+            session.start.side_effect=lambda report:gate.wait(2)
+            session.last_error=None
+            session.cancelled=False
+            wizard.rows["youtube"][1].click()
+            wizard.skip.click()
+            gate.set()
+            for i in range(100):
+                QTest.qWait(10)
+                if wizard.session is None:
+                    break
+            self.assertIsNone(wizard.session)
+            self.assertFalse(wizard.verified)
+            session.ensure_logged_in.assert_not_called()
+            self.assertTrue(wizard.next.isEnabled())
+        wizard.reject()
+        self.assertFalse(w.setup_complete)
+
+    def test_account_verification(self):
+        for session,check,url in [(self.window.youtube,"_signed_in","https://studio.youtube.com/"),
+                                  (self.window.tiktok,"_on_upload_page","https://www.tiktok.com/upload")]:
+            with patch.object(session,"driver") as driver:
+                driver.current_url="https://example.org/?next="+url
+                driver.find_elements.return_value=[Mock()]
+                self.assertFalse(getattr(session,check)())
+                driver.current_url=url
+                driver.find_elements.return_value=[]
+                self.assertFalse(getattr(session,check)())
+                driver.find_elements.return_value=[Mock()]
+                self.assertTrue(getattr(session,check)())
+
     @classmethod
     def setUpClass(cls):
         cls.qt = app.QApplication.instance() or app.QApplication([])

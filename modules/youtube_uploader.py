@@ -71,10 +71,12 @@ class YouTubeUploader(BrowserSession):
             self.driver.execute_script("arguments[0].click();", element)
 
     def _signed_in(self):
-        url = self.driver.current_url or ""
-        if "accounts.google.com" in url or "ServiceLogin" in url:
+        from urllib.parse import urlsplit
+        url = urlsplit(self.driver.current_url or "")
+        if url.hostname != "studio.youtube.com":
             return False
-        return "studio.youtube.com" in url
+        return bool(self.driver.find_elements(By.CSS_SELECTOR,
+            "ytcp-app #avatar-btn, ytcp-app #create-icon, ytcp-app ytcp-navigation-drawer"))
 
     # ------------------------------------------------------------------ login
     def ensure_logged_in(self, progress_callback=None):

@@ -44,6 +44,8 @@ from modules.database import HistoryManager
 from modules.state_manager import StateManager
 from modules import updater
 from gui import notices
+from gui.fluent import Sections, glyph, dark_frame
+from gui.setup import SetupWizard
 from modules.channels import channel_url, select_video, video_key, short_form
 from modules.metadata import resolve_title, make_caption, part_title, with_tags
 
@@ -137,9 +139,20 @@ def get_stylesheet():
     QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }
 
     QLabel { background: transparent; color: #FFFFFF; }
-    QLabel#metric { font-size: 30px; font-weight: 600; color: $ACCENT; }
+    QLabel#metric { font-size: 27px; font-weight: 600; }
+    QLabel#wizardTitle { font-size: 23px; font-weight: 600; }
+    QLabel#eyebrow { color: $ACCENT; font-size: 12px; font-weight: 600; }
+    QPushButton#section {
+        background: transparent; color: $TEXT2; padding: 0 12px;
+        border: none; border-bottom: 2px solid transparent; border-radius: 0;
+    }
+    QPushButton#section:hover { background: $INPUT; }
+    QPushButton#section:checked { color: #fff; border-bottom-color: $ACCENT; font-weight: 600; }
+    QPushButton:focus, QComboBox:focus { border: 1px solid $ACCENT; }
+    QPlainTextEdit#reading { font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif; font-size: 13px; padding: 14px; }
+
     QFrame#nowPlaying {
-        background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #263849,stop:1 #25282c);
+        background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #26303b,stop:1 #202d46);
         border: 1px solid rgba(255,255,255,.1);
         border-radius: 10px;
     }
@@ -556,7 +569,7 @@ class SmoothProgressBar(QWidget):
         super().__init__(parent)
         self._value = 0.0
         self._shown = 0.0
-        self.setFixedHeight(6)
+        self.setFixedHeight(10)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self._anim = QPropertyAnimation(self, b"shown", self)
         self._anim.setDuration(280)
@@ -914,6 +927,7 @@ class MainWindow(Desktop, QMainWindow):
         super().__init__()
         self.running = False
         self.paused = False
+        self.setup_complete=False
         self._loading = False
         self._config_dirty = False
         self.channels = []
@@ -958,6 +972,7 @@ class MainWindow(Desktop, QMainWindow):
 
         self.setStyleSheet(get_stylesheet())
         self._build_ui()
+        dark_frame(self)
 
         self.log_signal.connect(self._on_log, Qt.QueuedConnection)
         self.status_signal.connect(self._on_status, Qt.QueuedConnection)
@@ -968,6 +983,8 @@ class MainWindow(Desktop, QMainWindow):
         self.feed_result.connect(self._feed_ready, Qt.QueuedConnection)
         self._load_config()
         self._refresh_channels()
+        if not self.channels:
+            self.channel_sections.show_section(1)
         self.scheduler = QTimer(self)
         self.scheduler.timeout.connect(lambda: self._check_channels(False))
         self.scheduler.start(30000)
@@ -979,8 +996,24 @@ class MainWindow(Desktop, QMainWindow):
         self.refresh_timer.timeout.connect(lambda: self._redraw() if self.stack.currentIndex() in (4,5) else None)
         self.refresh_timer.start(60000)
         self._navigate(4)
-        QTimer.singleShot(150, self._check_recovery)
+        # Main starts onboarding after the first paint. Tests can open it explicitly.
+
+    def begin_session(self):
+        if not self.setup_complete and self.isVisible():
+            self.open_setup()
+        self._check_recovery()
         QTimer.singleShot(1800, self._auto_check_updates)
+
+    def open_setup(self):
+        if self._busy or self._lookup:
+            self._on_status("Wait for the current job or channel check to finish before setup.",-1)
+            QMessageBox.information(self,"Setup",self.status_text.text())
+            return
+        wizard=SetupWizard(self)
+        try:
+            wizard.exec()
+        finally:
+            wizard.deleteLater()
 
     # ------------------------------------------------------------------ UI
     def _build_ui(self):
@@ -994,10 +1027,10 @@ class MainWindow(Desktop, QMainWindow):
         # Sidebar
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(228)
+        sidebar.setFixedWidth(214)
         side_layout = QVBoxLayout(sidebar)
         side_layout.setContentsMargins(12, 18, 12, 14)
-        side_layout.setSpacing(4)
+        side_layout.setSpacing(5)
 
         brand_row = QHBoxLayout()
         brand_row.setContentsMargins(6, 0, 0, 0)
@@ -1015,32 +1048,38 @@ class MainWindow(Desktop, QMainWindow):
                 brand_row.addWidget(logo_label)
         brand = QLabel(APP_NAME)
         brand.setObjectName("brand")
-        brand.setWordWrap(True)
+        brand.setStyleSheet("font-size: 15px; font-weight: 600;")
         brand_row.addWidget(brand, 1)
         side_layout.addLayout(brand_row)
         version = QLabel(f"Version {APP_VERSION}")
         version.setObjectName("captionDim")
-        version.setStyleSheet("padding: 4px 8px 12px 8px;")
-        side_layout.addWidget(version)
-        side_layout.addSpacing(6)
+        version.setStyleSheet("padding: 4px 12px;")
+        side_layout.addSpacing(18)
 
         self._nav_group = QButtonGroup(self)
         self._nav_group.setExclusive(True)
         self._nav_buttons = []
         for index, text in enumerate(("Queue", "History", "Settings", "Channels", "Dashboard", "Schedule")):
             btn = NavButton(text)
+            btn.setIcon(glyph(text))
+            btn.setIconSize(QSize(20,20))
             btn.clicked.connect(lambda checked=False, i=index: self._navigate(i))
             self._nav_group.addButton(btn)
             self._nav_buttons.append(btn)
         for i in (4, 0, 3, 5, 1):
             side_layout.addWidget(self._nav_buttons[i])
         side_layout.addStretch()
+        account=button("Account setup",self.open_setup)
+        account.setIcon(glyph("Account"))
+        account.setObjectName("nav")
+        side_layout.addWidget(account)
         side_layout.addWidget(self._nav_buttons[2])
+        side_layout.addWidget(version)
 
         self.side_status = QLabel("Ready")
         self.side_status.setObjectName("captionDim")
         self.side_status.setWordWrap(True)
-        self.side_status.setStyleSheet("padding: 8px;")
+        self.side_status.setStyleSheet("padding: 0 12px 8px;")
         side_layout.addWidget(self.side_status)
 
         root_layout.addWidget(sidebar)
@@ -1118,17 +1157,19 @@ class MainWindow(Desktop, QMainWindow):
         queue_btns.addStretch()
         queue_btns.addWidget(self.queue_count)
         links_layout.addLayout(queue_btns)
-        layout.addWidget(links_card)
-        layout.addLayout(self._presets_row())
+        self.queue_sections=Sections()
+        layout.addWidget(self.queue_sections)
+        presets=self._presets_row()
 
         # 2. Options
-        options_card, options_layout = make_card("Processing")
+        destination_card, options_layout = make_card("Destination")
         self.platform_combo = make_combo(PLATFORM_OPTIONS, "none")
         options_layout.addWidget(make_row(
             "Upload to", "Where finished parts are posted", self.platform_combo))
 
         self.profile = make_combo([("Default account","default")]+[(f"Account {i}",str(i)) for i in range(2,6)])
         options_layout.addWidget(make_row("Account slot","Each slot has separate YouTube and TikTok sign-ins",self.profile))
+        options_card, options_layout = make_card("Video processing")
         self.dedup = ToggleSwitch(False)
         options_layout.addWidget(make_row("Skip identical files","Check file contents against completed jobs",self.dedup))
         self.duration_combo = make_combo(
@@ -1153,6 +1194,7 @@ class MainWindow(Desktop, QMainWindow):
         options_layout.addWidget(make_row(
             "Delete files after upload", "Remove downloaded and processed files when done",
             self.autodel_toggle))
+        advanced, options_layout = make_card("Output")
         self.layout_mode = make_combo([("Fit with padding","fit"),("Centre crop","crop")])
         self.quality = make_combo([("Balanced","23"),("High","18"),("Smaller files","28")])
         self.normalise = ToggleSwitch(False)
@@ -1167,7 +1209,7 @@ class MainWindow(Desktop, QMainWindow):
             ("Encoder","Falls back to CPU if unavailable",self.encoder),
             ("Generate thumbnails","Save a JPEG for each part",self.thumbnail)):
             options_layout.addWidget(make_row(name,text,control))
-        layout.addWidget(options_card)
+
 
         # 3. Details
         details_card, details_layout = make_card("Post details")
@@ -1188,7 +1230,6 @@ class MainWindow(Desktop, QMainWindow):
         self.preview = QLabel()
         self.preview.setObjectName("captionDim")
         self.preview.setTextFormat(Qt.PlainText)
-        self.preview.setTextFormat(Qt.PlainText)
         self.preview.setWordWrap(True)
         details_layout.addWidget(self.preview)
         self.title_input.textChanged.connect(self._preview_caption)
@@ -1199,17 +1240,23 @@ class MainWindow(Desktop, QMainWindow):
         self.visibility_combo = make_combo(VISIBILITY_OPTIONS, "public")
         details_layout.addWidget(make_row(
             "YouTube visibility", None, self.visibility_combo))
-        layout.addWidget(details_card)
+
 
         # Actions
         actions = QHBoxLayout()
         actions.setSpacing(8)
-        self.start_btn = QPushButton("Start")
+        self.queue_summary = label("")
+        actions.addWidget(self.queue_summary,1)
+        self.start_btn = QPushButton("Start batch")
+        self.start_btn.setMinimumWidth(148)
         self.start_btn.setObjectName("accent")
         self.start_btn.setMinimumHeight(40)
         self.start_btn.setCursor(Qt.PointingHandCursor)
         self.start_btn.clicked.connect(self._start_batch)
-        actions.addWidget(self.start_btn, 3)
+        actions.addWidget(self.start_btn)
+        for field in (self.platform_combo,self.profile,self.visibility_combo):
+            field.currentIndexChanged.connect(self._queue_summary)
+        self._queue_summary()
 
         self.pause_btn = QPushButton("Pause")
         self.pause_btn.setMinimumHeight(40)
@@ -1229,6 +1276,7 @@ class MainWindow(Desktop, QMainWindow):
         page.layout().addLayout(actions)
 
         self.progress = SmoothProgressBar()
+        self.progress.hide()
         self.progress.setValue(0, animate=False)
         page.layout().addWidget(self.progress)
         self.status_text = QLabel("Ready. Add a link to begin.")
@@ -1243,13 +1291,25 @@ class MainWindow(Desktop, QMainWindow):
         log_card, log_layout = make_card("Activity")
         self.log_output = QPlainTextEdit()
         self.log_output.setReadOnly(True)
-        self.log_output.setFixedHeight(180)
+        self.log_output.setMinimumHeight(320)
         self.log_output.setMaximumBlockCount(800)
         log_layout.addWidget(self.log_output)
-        layout.addWidget(log_card)
+        self.queue_sections.add("Sources",links_card,destination_card)
+        self.queue_sections.add("Video",presets,options_card,advanced)
+        self.queue_sections.add("Post details",details_card)
+        self.queue_sections.add("Activity",log_card)
 
         layout.addStretch()
         return page
+
+    def _queue_summary(self):
+        platform=self.platform_combo.currentData()
+        text=self.platform_combo.currentText()
+        if platform!="none":
+            text+="   ·   "+self.profile.currentText()
+        if platform in ("youtube","both"):
+            text+="   ·   "+self.visibility_combo.currentText()
+        self.queue_summary.setText(text)
 
     def _preview_caption(self):
         title = resolve_title("Source title", self.title_input.text())
@@ -1273,6 +1333,7 @@ class MainWindow(Desktop, QMainWindow):
         hint.setWordWrap(True)
         layout.addWidget(hint)
         card, form = make_card("New schedule")
+        new_card=card
         self.source_input = QLineEdit()
         self.source_input.setPlaceholderText("YouTube @handle, channel /shorts URL or TikTok profile URL")
         form.addWidget(self.source_input)
@@ -1280,8 +1341,10 @@ class MainWindow(Desktop, QMainWindow):
         self.include.setPlaceholderText("Include any keyword, separated by commas")
         self.exclude = QLineEdit()
         self.exclude.setPlaceholderText("Exclude keywords")
-        form.addWidget(self.include)
-        form.addWidget(self.exclude)
+        filters=QHBoxLayout()
+        filters.addWidget(self.include,1)
+        filters.addWidget(self.exclude,1)
+        form.addLayout(filters)
         self.length_filter = make_combo([("Any length","all"),("Up to 3 minutes","short"),("Over 3 minutes","long")])
         self.review = ToggleSwitch(False)
         self.window_hours = make_combo([("All day","any"),("Morning · 06–12","6-12"),("Afternoon · 12–18","12-18"),("Evening · 18–23","18-23")])
@@ -1304,7 +1367,6 @@ class MainWindow(Desktop, QMainWindow):
         buttons.addWidget(follow,1)
         buttons.addWidget(button("Import list…",self._bulk_sources))
         form.addLayout(buttons)
-        layout.addWidget(card)
         card, form = make_card("Following")
         self.schedule_card = card
         self.following = QListWidget()
@@ -1320,8 +1382,11 @@ class MainWindow(Desktop, QMainWindow):
         self.feed_status = QLabel("Select a channel to manage its schedule.")
         self.feed_status.setTextFormat(Qt.PlainText)
         self.feed_status.setWordWrap(True)
-        form.addWidget(self.feed_status)
-        layout.addWidget(card)
+        self.channel_sections=Sections()
+        self.channel_sections.add("Following",card)
+        self.channel_sections.add("New schedule",new_card)
+        layout.addWidget(self.channel_sections)
+        layout.addWidget(self.feed_status)
         layout.addStretch()
         return page
 
@@ -1366,6 +1431,7 @@ class MainWindow(Desktop, QMainWindow):
             self._refresh_channels()
             self.feed_status.setText("Could not save the schedule. Check folder permissions.")
             return
+        self.channel_sections.show_section(0)
         self.feed_status.setText("Following. Choose Run now to check before the first interval.")
 
     def _new_feed(self,url):
@@ -1515,7 +1581,9 @@ class MainWindow(Desktop, QMainWindow):
         title.setObjectName("pageTitle")
         layout.addWidget(title)
 
-        self._desktop_settings(layout)
+        settings=Sections()
+        layout.addWidget(settings)
+        desktop,reliability=self._desktop_settings()
         about_card, about_layout = make_card("About")
         about = QLabel(
             f"{APP_NAME}  ·  Version {APP_VERSION}\n"
@@ -1523,7 +1591,7 @@ class MainWindow(Desktop, QMainWindow):
         )
         about.setWordWrap(True)
         about_layout.addWidget(about)
-        layout.addWidget(about_card)
+
 
         updates_card, updates_layout = make_card("Updates")
         self.update_status = QLabel(f"Installed version: {APP_VERSION}")
@@ -1543,7 +1611,7 @@ class MainWindow(Desktop, QMainWindow):
         update_row.addWidget(self.update_btn)
         update_row.addStretch()
         updates_layout.addLayout(update_row)
-        layout.addWidget(updates_card)
+
 
         browser_card, browser_layout = make_card("Browser")
         self.browser_combo = make_combo(BROWSER_OPTIONS, "auto")
@@ -1557,7 +1625,7 @@ class MainWindow(Desktop, QMainWindow):
         hint.setObjectName("caption")
         hint.setWordWrap(True)
         browser_layout.addWidget(hint)
-        layout.addWidget(browser_card)
+
 
         storage_card, storage_layout = make_card("Storage")
         path_label = QLabel(self.base_dir)
@@ -1570,7 +1638,7 @@ class MainWindow(Desktop, QMainWindow):
         self.clean_old=ToggleSwitch(False)
         storage_layout.addWidget(make_row("Clean up at startup","Only temporary downloads older than 7 days",self.clean_old))
         storage_layout.addWidget(button("Clean old temporary files now",self._cleanup))
-        layout.addWidget(storage_card)
+
 
         tools_card, tools_layout = make_card("Video tools")
         ffmpeg = find_binary("ffmpeg")
@@ -1583,7 +1651,10 @@ class MainWindow(Desktop, QMainWindow):
         status.setStyleSheet(f"color: {SUCCESS if ok else CRITICAL};")
         status.setWordWrap(True)
         tools_layout.addWidget(status)
-        layout.addWidget(tools_card)
+        browser_layout.addWidget(button("Open setup wizard",self.open_setup))
+        settings.add("Preferences",desktop,browser_card)
+        settings.add("Storage && tools",reliability,storage_card,tools_card)
+        settings.add("Updates",updates_card,about_card)
 
         layout.addStretch()
         return page
@@ -1863,6 +1934,7 @@ class MainWindow(Desktop, QMainWindow):
             "autodel": self.autodel_toggle.isChecked(),
             "visibility": get_combo_value(self.visibility_combo),
             "browser": get_combo_value(self.browser_combo),
+            "setup_complete": self.setup_complete,
             "channels": self.channels,
             "pending": self.pending,
             "dismissed": self.dismissed,
@@ -1895,6 +1967,7 @@ class MainWindow(Desktop, QMainWindow):
                 data = json.load(f)
             if not isinstance(data, dict):
                 return
+            self.setup_complete = data.get("setup_complete") is True
             self.presets = {k:v for k,v in data.get("presets",{}).items() if isinstance(v,dict)}
             self.preset.clear()
             self.preset.addItem("Saved presets","")
@@ -2085,6 +2158,7 @@ class MainWindow(Desktop, QMainWindow):
         self.add_btn.setEnabled(False)
         self.remove_btn.setEnabled(False)
         self.clear_btn.setEnabled(False)
+        self.progress.show()
         self.progress.setValue(0, animate=False)
 
         self._redraw()
@@ -2379,6 +2453,7 @@ class MainWindow(Desktop, QMainWindow):
                 self.description_input.clear()
         if self.stack.currentIndex() == 1:
             self._refresh_history()
+        self.progress.hide()
         self._hide_widget(self.pause_btn)
         self._hide_widget(self.stop_btn)
         self._fade_in(self.start_btn)
@@ -2462,11 +2537,18 @@ def main():
         for page in range(window.stack.count()):
             window._navigate(page)
             app.processEvents()
+        wizard=SetupWizard(window)
+        wizard.show()
+        for step in (0,1,2):
+            wizard.go(step)
+            app.processEvents()
+        wizard.reject()
         Path(app_dir(),"smoke-ok").write_text(APP_VERSION)
         window._quit()
         return
     if "--tray" not in sys.argv or not window.tray:
         window.show()
+    QTimer.singleShot(100, window.begin_session)
     sys.exit(app.exec())
 
 

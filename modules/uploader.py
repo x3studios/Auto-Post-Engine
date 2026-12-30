@@ -35,8 +35,9 @@ class TikTokUploader(BrowserSession):
 
     # ------------------------------------------------------------------ login
     def _on_upload_page(self):
-        url = self.driver.current_url or ""
-        if "/login" in url:
+        from urllib.parse import urlsplit
+        url = urlsplit(self.driver.current_url or "")
+        if url.hostname not in ("www.tiktok.com", "tiktok.com") or "/login" in url.path:
             return False
         if any(self.driver.find_elements(By.CSS_SELECTOR, s) for s in
                ("input[type='file']",) + tuple(CAPTION_SELECTORS)):

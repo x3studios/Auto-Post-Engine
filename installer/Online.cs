@@ -2,6 +2,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -20,11 +21,46 @@ class Component {
 }
 class Meter : Control {
     public int Percent;
-    public Meter() { DoubleBuffered = true; BackColor = Color.FromArgb(64,64,64); }
-    protected override void OnPaint(PaintEventArgs e) {
-        using (var brush = new SolidBrush(Color.FromArgb(96,205,255)))
-            e.Graphics.FillRectangle(brush, 0, 0, Width*Percent/100, Height);
+    public Meter() {
+        DoubleBuffered = ResizeRedraw = true;
+        BackColor = Color.FromArgb(32,32,32);
     }
+    static GraphicsPath Capsule(float width, float height) {
+        var path = new GraphicsPath();
+        path.AddArc(1, 1, height, height, 90, 180);
+        path.AddArc(1 + width - height, 1, height, height, 270, 180);
+        path.CloseFigure();
+        return path;
+    }
+    protected override void OnPaint(PaintEventArgs e) {
+        float w = Width - 2, h = Height - 2;
+        if (h <= 0 || w < h) return;
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var track = Capsule(w,h))
+        using (var brush = new SolidBrush(Color.FromArgb(68,68,68)))
+            g.FillPath(brush,track);
+        if (Percent <= 0) return;
+        float fill = Math.Max(h, w * Math.Min(Percent,100) / 100f);
+        using (var progress = Capsule(fill,h))
+        using (var accent = new SolidBrush(Color.FromArgb(96,205,255)))
+            g.FillPath(accent,progress);
+    }
+#if TEST
+    public void Verify() {
+        using (var bitmap = new Bitmap(Width,Height)) {
+            foreach (int value in new int[]{0,1,50,100}) {
+                Percent = value;
+                DrawToBitmap(bitmap,ClientRectangle);
+                if (bitmap.GetPixel(0,0).ToArgb() != BackColor.ToArgb() ||
+                    (bitmap.GetPixel(Height/2,Height/2).B > 150) != (value > 0) ||
+                    (bitmap.GetPixel(Width*3/4,Height/2).B > 150) != (value == 100))
+                    throw new InvalidOperationException("Progress rendering failed");
+            }
+            Percent = 0;
+        }
+    }
+#endif
 }
 class Setup : Form {
     const string Version = "@VERSION@";
@@ -56,20 +92,23 @@ class Setup : Form {
         AutoScaleDimensions=new SizeF(96,96);
         BackColor=Color.FromArgb(32,32,32);
         ForeColor=Color.White;
-        ClientSize=new Size(494,272);
-        Caption("Installing Auto Post Engine",26,20,380,16);
-        Caption("v"+Version,410,29,72,9).ForeColor=Color.Silver;
-        Caption("Overall progress",28,77,300,10);
-        total=Caption("0%",400,77,65,10);
-        detail=Caption("Preparing downloads",28,137,370,10);
-        portion=Caption("0%",400,137,65,10);
+        ClientSize=new Size(494,286);
+        Controls.Add(new PictureBox {Image=Icon.ToBitmap(),SizeMode=PictureBoxSizeMode.Zoom,
+            Left=28,Top=24,Width=32,Height=32});
+        Caption("Installing Auto Post Engine",70,24,335,15);
+        Caption("v"+Version,400,31,65,9).TextAlign=ContentAlignment.TopRight;
+        Caption("Overall progress",28,81,300,10);
+        total=Caption("0%",400,81,65,10);
+        detail=Caption("Preparing downloads",28,149,370,10);
+        portion=Caption("0%",400,149,65,10);
         portion.TextAlign=total.TextAlign=ContentAlignment.TopRight;
-        main.SetBounds(29,105,436,7);
-        part.SetBounds(29,165,436,5);
+        main.SetBounds(28,108,437,18);
+        part.SetBounds(28,176,437,16);
         Controls.AddRange(new Control[]{main,part});
-        eta=Caption("Estimating time remaining…",28,218,311,9);
+        eta=Caption("Estimating time remaining…",28,231,311,9);
         eta.ForeColor=Color.Silver;
-        cancel.SetBounds(353,207,112,36);
+        cancel.SetBounds(353,220,112,36);
+        cancel.BackColor=Color.FromArgb(48,48,48);
         cancel.FlatStyle=FlatStyle.Flat;
         cancel.FlatAppearance.BorderColor=Color.DimGray;
         cancel.Text="Cancel";
@@ -174,6 +213,9 @@ class Setup : Form {
         do {
         retry=false;
         try {
+#if TEST
+            main.Verify(); part.Verify();
+#endif
             await Task.Run((Action)Install);
             await Task.Delay(500);
             if (!silent) Process.Start(installed);

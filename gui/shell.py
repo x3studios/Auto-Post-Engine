@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QWidget, QLabel, QFrame, QHBoxLayout, QPushButton
     QMenu, QSystemTrayIcon, QLineEdit, QApplication, QMessageBox, QPlainTextEdit, QInputDialog)
 
 from modules.channels import video_key
+from gui.fluent import Artwork, glyph
 
 MEDIA = {".mp4", ".m4v", ".webm", ".mov", ".mkv", ".avi", ".flv", ".ts"}
 
@@ -67,44 +68,60 @@ class Desktop:
         page, layout = self._page()
         header = QHBoxLayout()
         header.addWidget(label("Dashboard", "pageTitle"), 1)
-        header.addWidget(button("Open queue", lambda: self._navigate(0), True))
+        header.addWidget(button("Account setup",self.open_setup))
         layout.addLayout(header)
         self.overview = label("", "pageSubtitle")
         layout.addWidget(self.overview)
-        row = QHBoxLayout()
-        row.setSpacing(12)
-        self.metrics = []
-        for name in ("Posted today", "Queue", "Active feeds", "Processed"):
-            card, body = make_card("")
-            body.addWidget(label(name))
-            number = label("0", "metric")
-            body.addWidget(number)
-            row.addWidget(card, 1)
-            self.metrics.append(number)
-        layout.addLayout(row)
-        card, body = make_card("")
+        card, body=make_card("")
         card.setObjectName("nowPlaying")
-        bar = QHBoxLayout()
-        self.live_title = label("Ready", "cardTitle")
-        self.live_pct = label("", "caption")
-        bar.addWidget(self.live_title, 1)
-        bar.addWidget(self.live_pct)
-        body.addLayout(bar)
-        self.live_bar = SmoothProgressBar()
-        body.addWidget(self.live_bar)
-        self.live_text = label("Add links or drop a local video to begin.")
-        body.addWidget(self.live_text)
-        actions = QHBoxLayout()
-        self.dash_start = button("Start batch", self._start_batch, True)
-        self.dash_pause = button("Pause", self._toggle_pause)
-        self.dash_stop = button("Stop", self._stop)
-        for item in (self.dash_start, self.dash_pause, self.dash_stop):
+        hero=QHBoxLayout()
+        from PySide6.QtWidgets import QVBoxLayout
+        copy=QVBoxLayout()
+        copy.setSpacing(9)
+        copy.addStretch()
+        self.live_title=label("","wizardTitle")
+        self.live_text=label("Add a video link or choose files from your computer.")
+        self.live_bar=SmoothProgressBar()
+        self.live_pct=label("","eyebrow")
+        line=QHBoxLayout()
+        line.addWidget(self.live_title,1)
+        line.addWidget(self.live_pct)
+        copy.addLayout(line)
+        copy.addWidget(self.live_text)
+        copy.addWidget(self.live_bar)
+        actions=QHBoxLayout()
+        self.dash_start=button("Start batch",self._start_batch,True)
+        self.dash_pause=button("Pause",self._toggle_pause)
+        self.dash_stop=button("Stop",self._stop)
+        self.queue_action=button("Add videos",self._open_queue,True)
+        self.files_action=button("Choose files…",self._choose_files)
+        for item in (self.dash_start,self.dash_pause,self.dash_stop,self.queue_action,self.files_action):
             actions.addWidget(item)
         actions.addStretch()
-        actions.addWidget(button("Add files", self._choose_files))
-        actions.addWidget(button("Follow channel", lambda: self._navigate(3)))
-        body.addLayout(actions)
+        copy.addSpacing(2)
+        copy.addLayout(actions)
+        copy.addStretch()
+        hero.addLayout(copy,1)
+        self.artwork=Artwork()
+        hero.addWidget(self.artwork)
+        body.addLayout(hero)
         layout.addWidget(card)
+        row=QHBoxLayout()
+        row.setSpacing(12)
+        self.metrics=[]
+        for name, icon in (("Posted today","Posted"),("Queued","Queue"),("Active feeds","Channels"),("Processed","History")):
+            card, body=make_card("")
+            top=QHBoxLayout()
+            top.addWidget(label(name),1)
+            image=QLabel()
+            image.setPixmap(glyph(icon,"#a9b8c8").pixmap(18,18))
+            top.addWidget(image)
+            body.addLayout(top)
+            number=label("0","metric")
+            body.addWidget(number)
+            self.metrics.append(number)
+            row.addWidget(card,1)
+        layout.addLayout(row)
         row = QHBoxLayout()
         row.setSpacing(12)
         card, body = make_card("Posting activity")
@@ -116,7 +133,8 @@ class Desktop:
         self.upcoming = label("")
         body.addWidget(self.upcoming)
         body.addStretch()
-        body.addWidget(button("View schedule", lambda: self._navigate(5)))
+        self.schedule_action=button("View schedule",self._open_schedule)
+        body.addWidget(self.schedule_action)
         row.addWidget(card, 5)
         layout.addLayout(row)
         card, body = make_card("Recent activity")
@@ -125,6 +143,19 @@ class Desktop:
         layout.addWidget(card)
         layout.addStretch()
         return page
+
+    def _open_queue(self):
+        self._navigate(0)
+        self.queue_sections.show_section(3 if self._busy else 0)
+        if not self._busy:
+            self.url_input.setFocus()
+
+    def _open_schedule(self):
+        if any(f["enabled"] for f in self.channels):
+            self._navigate(5)
+        else:
+            self._navigate(3)
+            self.channel_sections.show_section(1)
 
     def _redraw(self):
         if not hasattr(self, "recent"):
@@ -146,14 +177,23 @@ class Desktop:
             or "No scheduled checks. Follow a channel to get started.")
         self.recent.setText("\n".join(f"{r[2]}   ·   {r[4]}   ·   {r[1] or r[0]}" for r in rows[:4])
                             or "Your completed videos will appear here.")
-        self.dash_start.setVisible(not self._busy)
+        self.schedule_action.setText("View schedule" if active else "Follow a channel")
+        empty = not self._busy and self.queue_list.count()==0
+        self.live_bar.setVisible(self._busy)
+        self.live_pct.setVisible(self._busy)
+        self.artwork.setVisible(empty)
+        self.files_action.setVisible(empty)
+        self.queue_action.setText("Add videos" if empty else "View activity" if self._busy else "Open queue")
+        self.queue_action.setObjectName("accent" if empty else "secondary")
+        self.queue_action.style().polish(self.queue_action)
+        self.dash_start.setVisible(not self._busy and not empty)
         self.dash_start.setEnabled(self.queue_list.count()>0)
         self.dash_pause.setVisible(self._busy)
         self.dash_pause.setText("Resume" if self.paused else "Pause")
         self.dash_stop.setVisible(self._busy)
         ready = self.queue_list.count()
         self.live_title.setText("Paused" if self.paused else "Batch in progress" if self._busy else
-            (f"{ready} queued · {self.platform_combo.currentText()} · {self.profile.currentText()}" if ready else "Ready"))
+            (f"{ready} queued · {self.platform_combo.currentText()} · {self.profile.currentText()}" if ready else "Start a new batch"))
         if hasattr(self, "agenda"):
             self.agenda.setPlainText("\n\n".join(
                 time.strftime("%a %d %b  %H:%M",time.localtime(f["due"]))+
@@ -168,12 +208,15 @@ class Desktop:
         layout.addWidget(label("Schedule", "pageTitle"))
         layout.addWidget(label("Next checks in local time. Keep the app running in the tray.", "pageSubtitle"))
         self.agenda = QPlainTextEdit()
+        self.agenda.setObjectName("reading")
         self.agenda.setReadOnly(True)
         self.agenda.setMinimumHeight(210)
         layout.addWidget(self.agenda)
         layout.addWidget(button("Manage channels", lambda:self._navigate(3)))
         card, body = make_card("Review inbox")
         self.inbox = QPlainTextEdit()
+        self.inbox.setObjectName("reading")
+        self.inbox.setPlaceholderText("Links from channels with Review first enabled will appear here.")
         self.inbox.setReadOnly(True)
         self.inbox.setMinimumHeight(100)
         body.addWidget(self.inbox)
@@ -193,6 +236,7 @@ class Desktop:
             if self.queue_list.findItems(self.pending[0], Qt.MatchExactly):
                 self._dismiss_pending()
                 self._navigate(0)
+                self.queue_sections.show_section(0)
 
     def _dismiss_pending(self):
         if self.pending:
@@ -214,7 +258,7 @@ class Desktop:
                 self.queue_list.addItem(path)
         self._update_queue_buttons()
         if paths:
-            self._navigate(0)
+            self._open_queue()
 
     def dragEnterEvent(self, event):
         if event.mimeData().hasUrls() and not self._busy:
@@ -230,6 +274,7 @@ class Desktop:
             self.url_input.setText(" ".join(links))
             self._add_to_queue()
             self._navigate(0)
+            self.queue_sections.show_section(0)
         event.acceptProposedAction()
 
     def _priority(self):
@@ -248,7 +293,7 @@ class Desktop:
             elif QUrl(path).scheme() in ("http","https"):
                 QDesktopServices.openUrl(QUrl(path))
 
-    def _desktop_settings(self, layout):
+    def _desktop_settings(self):
         from gui.app import make_card, make_row, ToggleSwitch, make_combo
         card, body = make_card("Desktop")
         self.background = ToggleSwitch(False)
@@ -271,7 +316,7 @@ class Desktop:
         for name, control in (("Theme", self.skin), ("Accent", self.accent)):
             body.addWidget(make_row(name,None,control))
             control.currentIndexChanged.connect(self._apply_skin)
-        layout.addWidget(card)
+        desktop=card
         card, body = make_card("Reliability")
         self.space = make_combo([("Off",0),("1 GB",1),("5 GB",5),("10 GB",10)],1)
         self.retries = make_combo([("None",0),("1 retry",1),("2 retries",2)],1)
@@ -283,7 +328,7 @@ class Desktop:
         line.addWidget(button("Restore settings", self._restore_settings))
         line.addWidget(button("Diagnostics", self._diagnostics))
         body.addLayout(line)
-        layout.addWidget(card)
+        return desktop,card
 
     def _apply_skin(self):
         from gui import app
@@ -456,6 +501,7 @@ class Desktop:
                 count += 1
         self._refresh_channels()
         self._save_config()
+        self.channel_sections.show_section(0)
         self.feed_status.setText(f"Imported {count} paused schedules. Duplicate and invalid URLs were skipped.")
 
     def _reschedule(self):
