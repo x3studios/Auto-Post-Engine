@@ -116,3 +116,5 @@ jobs:
           files: |
             dist/AutoPostEngine-${{ steps.ver.outputs.version }}-Setup.exe
             dist/AutoPostEngine-${{ steps.ver.outputs.version }}-portable-win64.zip
+
+# release trigger
