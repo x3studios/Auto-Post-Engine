@@ -25,7 +25,7 @@ code = code.replace("@VERSION@", version).replace("/*COMPONENTS*/", ",\n".join(i
 compiler = r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 for test in (True, False):
     output = "TestSetup" if test else "Setup"
-    subprocess.run([compiler, "/target:winexe", "/platform:x64", "/optimize+", "/win32icon:installer/icon.ico",
+    subprocess.run([compiler, "/target:winexe", "/platform:x64", "/optimize+", "/win32icon:installer\\icon.ico",
                     "/reference:System.Drawing.dll", "/reference:System.Windows.Forms.dll",
                     "/define:" + ("TEST" if test else "RELEASE"),
-                    f"/out:dist/AutoPostEngine-{version}-{output}.exe", "dist/Online.cs"], check=True)
+                    f"/out:dist\\AutoPostEngine-{version}-{output}.exe", "dist\\Online.cs"], check=True)
