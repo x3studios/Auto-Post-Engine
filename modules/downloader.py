@@ -1,4 +1,4 @@
-import uuid
+import hashlib
 import os
 import time
 
@@ -94,11 +94,14 @@ class VideoDownloader:
                 report(100, "Download complete. Preparing file...")
 
         ydl_opts = {
-            "outtmpl": os.path.join(self.temp_dir, f"{uuid.uuid4().hex[:12]}-%(title).80B [%(id)s].%(ext)s"),
+            "outtmpl": os.path.join(self.temp_dir, f"{hashlib.sha256(url.encode()).hexdigest()[:16]}-%(title).80B [%(id)s].%(ext)s"),
             # Prefer a single MP4 stream when available: no slow re-encode.
             "format": "bv*[ext=mp4][vcodec^=avc1]+ba[ext=m4a]/bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
             "merge_output_format": "mp4",
             "noplaylist": True,
+            "ratelimit": (getattr(self, "rate", 0) * 1024**2) or None,
+            "continuedl": True,
+            "playlistend": 1,
             "quiet": True,
             "no_warnings": True,
             "no_color": True,

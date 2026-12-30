@@ -15,6 +15,7 @@ class VideoProcessor:
         if output_dir is None:
             from modules.paths import data_dir
             output_dir = os.path.join(data_dir(), "processed")
+        self.options = {}
         self.output_dir = output_dir
         os.makedirs(output_dir, exist_ok=True)
         self.last_error = None
@@ -140,7 +141,11 @@ class VideoProcessor:
         if speed_up:
             vf_parts.append(f"setpts=PTS/{self.SPEED_FACTOR}")
             af = f"atempo={self.SPEED_FACTOR}"
-        if crop_vertical:
+        if self.options.get("normalise"):
+            af = ",".join(filter(None, [af, "loudnorm=I=-16:TP=-1.5:LRA=11"]))
+        if crop_vertical and self.options.get("layout_mode")=="crop":
+            vf_parts.append("scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1")
+        elif crop_vertical:
             vf_parts.append(
                 "scale=720:1280:force_original_aspect_ratio=decrease,"
                 "pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"
@@ -188,6 +193,15 @@ class VideoProcessor:
             report(3, f"Video length {int(duration)}s. Parts: {num_segments}{speed_note}")
 
             vf, af = self._build_filters(crop_vertical, speed_up)
+            quality = str(self.options.get("quality","23"))
+            if quality not in ("18","23","28"):
+                quality = "23"
+            cpu = ["-c:v","libx264","-preset","veryfast","-crf",quality]
+            codec = {
+                "h264_nvenc":["-c:v","h264_nvenc","-cq",quality],
+                "h264_qsv":["-c:v","h264_qsv","-global_quality",quality],
+                "h264_amf":["-c:v","h264_amf","-rc","cqp","-qp_i",quality,"-qp_p",quality],
+            }.get(self.options.get("encoder"),cpu)
             start_overall = time.time()
 
             for i in range(num_segments):
@@ -223,15 +237,19 @@ class VideoProcessor:
                     cmd.extend(["-vf", vf])
                 if af:
                     cmd.extend(["-af", af])
-                cmd.extend([
-                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+                tail = [
                     "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", "128k",
                     "-movflags", "+faststart",
                     output_path,
-                ])
+                ]
 
-                ok = self._run_ffmpeg(cmd, part_progress)
+                ok = self._run_ffmpeg(cmd + codec + tail, part_progress)
+                if not ok and not self.cancelled and codec != cpu:
+                    report(None,"Hardware encoder unavailable. Switching to CPU.")
+                    self.last_error = None
+                    codec = cpu
+                    ok = self._run_ffmpeg(cmd + codec + tail, part_progress)
                 dt = time.time() - part_start
 
                 if self.cancelled:
@@ -241,6 +259,12 @@ class VideoProcessor:
 
                 if ok and os.path.exists(output_path) and os.path.getsize(output_path) > 1024:
                     output_files.append(output_path)
+                    if self.options.get("thumbnail"):
+                        result = subprocess.run([self.ffmpeg,"-y","-loglevel","error","-i",output_path,
+                            "-frames:v","1","-q:v","3",os.path.splitext(output_path)[0]+".jpg"],
+                            startupinfo=self._startupinfo(),capture_output=True)
+                        if result.returncode:
+                            report(None,"Could not create thumbnail.")
                     report(
                         int((i + 1) / num_segments * 100),
                         f"Part {i+1}/{num_segments} done in {dt:.1f}s ({current_part_len:.1f}s long).",

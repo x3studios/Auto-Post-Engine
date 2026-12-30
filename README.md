@@ -2,11 +2,11 @@
 
 <div align="center">
 
-![Version](https://img.shields.io/badge/version-v0.0.7-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-v0.0.8-blue?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64-0078D4?style=for-the-badge&logo=windows11&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 
-**Download YouTube videos, split them into parts, and upload to YouTube or TikTok.**
+**Manage videos and channel schedules on Windows. Publish to YouTube and TikTok.**
 
 </div>
 
@@ -15,23 +15,37 @@
 ## Install (recommended)
 
 1. Open the [Releases](../../releases/latest) page.
-2. Download **AutoPostEngine-0.0.7-Setup.exe**.
-3. Run it and follow the wizard.
+2. Download **AutoPostEngine-0.0.8-Setup.exe**.
+3. Run the small online installer. It downloads and verifies the video tools and desktop app. The two progress bars show total progress and the current component.
 4. Start **Auto Post Engine** from the Start Menu or Desktop.
 
 No Python. No terminal. FFmpeg is included.
 
 ## Portable version
 
-1. Download **AutoPostEngine-0.0.7-portable-win64.zip** from Releases.
+1. Download **AutoPostEngine-0.0.8-portable-win64.zip** from Releases.
 2. Unzip it to a folder.
 3. Run `AutoPostEngine.exe`.
 
 In portable mode, settings, history, downloads, and logs stay in the same folder.
 
+## Desktop guide
+
+- **Dashboard** shows queue status, seven days of posting activity, free space, active schedules and the latest completed sources. Counts use the latest record per source in History.
+- **Queue** accepts direct video links supported by yt-dlp and local files, including drag and drop. Preview, prioritise or remove items, save presets and choose one of five independent browser account slots. Sign in separately in each slot. New installations default to processing only.
+- **Channels** supports YouTube channels and Shorts tabs, plus TikTok profiles. Apply include and exclude keywords, length filters, daily source limits and local check windows. Import multiple channels as paused schedules. Run now bypasses automatic time rules.
+- **Schedule** lists upcoming checks. Review mode holds discovered links here until you add them to your queue or dismiss them. Choose the destination and account in Queue before starting.
+- **History** filters by text, date, source, account or platform. Optional content matching skips byte-identical files recorded with that option enabled.
+- **Settings** includes startup, close to tray, notifications, accent colours, bandwidth, free space, retries, cleanup, diagnostics and settings backup. Restore imports schedules paused. Backups contain preferences and URLs, so keep them private.
+- **Shortcuts** include Ctrl+1 for Dashboard, Ctrl+2 for Queue, Ctrl+O for local files, Ctrl+F for History and Ctrl+Q to exit.
+
+## Video and text tools
+
+Choose padding or centre crop, quality, audio normalisation, thumbnails and CPU or compatible hardware encoding. If hardware encoding fails, processing retries on CPU. Auto-delete never removes local originals. Use `{title}` and `{part}` in YouTube descriptions. Local drafting requires a running Ollama instance and an installed model. The app sends the entered brief to localhost only and displays the draft for approval.
+
 ## How to use
 
-1. **Add links** - Paste YouTube, Shorts or TikTok links and press Enter (or click **Add**).
+1. **Add links** - Paste supported yt-dlp video links or import local files and press Enter (or click **Add**).
 2. **Choose what to do** - Select **YouTube**, **TikTok**, **YouTube + TikTok**, or **Process only**. Set part length, vertical 9:16, speed, gap between jobs, and auto-delete.
 3. **Optional details** - Set a title, hashtags, and YouTube visibility (Public, Unlisted, Private).
 4. Press **Start**.
@@ -44,7 +58,7 @@ Use **Pause** to pause between steps, and **Stop** to cancel the current job. Hi
 
 Open **Channels** and enter a YouTube channel URL, `@handle`, a YouTube channel's `/shorts` tab or a TikTok profile URL. Choose newest or random unseen from up to 100 recent entries. Separate YouTube video and Shorts feeds can be followed. History and the manual queue exclude previously seen videos.
 
-Select an interval and destination, then **Follow and schedule**. Processing only is the default. Uploads use your signed-in browser sessions. Only repost material you have permission to use. Home processing options, hashtags, YouTube visibility and templates such as `Highlights · {title}` are saved when following. A fixed title applies to one manual batch. Unfollow and add again to change settings.
+Select an interval and destination, then **Follow and schedule**. Processing only is the default. Uploads use your signed-in browser sessions. Only repost material you have permission to use. Queue processing options, hashtags, YouTube visibility and templates such as `Highlights · {title}` are saved when following. A fixed title applies to one manual batch. Unfollow and add again to change settings.
 
 Keep the app running. Select **Run now** for an immediate check. Missed intervals result in a single check. Failed or interrupted jobs pause that schedule. Check the destination before resuming to avoid duplicate posts. Feed availability depends on the source site and yt-dlp support.
 
@@ -84,7 +98,7 @@ The Windows release workflow runs tests, builds the installer and portable files
 ```
 main.py                    Entry point
 gui/app.py                 PySide6 UI
-modules/downloader.py      YouTube download (yt-dlp)
+modules/downloader.py      Supported URL downloads (yt-dlp)
 modules/processor.py       FFmpeg splitting and 9:16 fit
 modules/youtube_uploader.py  YouTube upload (Selenium)
 modules/uploader.py        TikTok upload (Selenium)

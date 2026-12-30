@@ -78,6 +78,7 @@ class BrowserSession:
     PROFILE = "default"
 
     def __init__(self, browser_type="auto"):
+        self.slot = "default"
         self.driver = None
         self.browser_type = browser_type if browser_type in BROWSER_NAMES else "auto"
         self.cancelled = False
@@ -112,8 +113,17 @@ class BrowserSession:
             self.driver = None
 
     # ------------------------------------------------------------------ startup
+    def select_profile(self, slot):
+        if slot not in ("default","2","3","4","5"):
+            raise ValueError("Invalid account slot")
+        if self.slot != slot:
+            self.close()
+            self.slot = slot
+
     def _profile_dir(self):
         path = os.path.join(data_dir(), "browser_profiles", self.PROFILE)
+        if self.slot != "default":
+            path += "-" + self.slot
         os.makedirs(path, exist_ok=True)
         return path
 

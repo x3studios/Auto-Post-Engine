@@ -33,15 +33,23 @@ class HistoryManager:
             if "platform" not in cols:
                 conn.execute("ALTER TABLE posted_videos ADD COLUMN platform TEXT DEFAULT ''")
 
-    def add_entry(self, url, title, account, status="Posted", file_path="", platform=""):
+            if "fingerprint" not in cols:
+                conn.execute("ALTER TABLE posted_videos ADD COLUMN fingerprint TEXT DEFAULT ''")
+            conn.execute("CREATE INDEX IF NOT EXISTS media_hash ON posted_videos(fingerprint)")
+
+    def has_content(self, fingerprint):
+        with closing(self._connect()) as conn:
+            return bool(conn.execute("SELECT 1 FROM posted_videos WHERE fingerprint=?", (fingerprint,)).fetchone())
+
+    def add_entry(self, url, title, account, status="Posted", file_path="", platform="", fingerprint=""):
         try:
             date_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             with closing(self._connect()) as conn, conn:
                 conn.execute(
                     """INSERT OR REPLACE INTO posted_videos
-                       (url, title, date, account, status, file_path, platform)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                    (url, title or "", date_str, account or "", status, file_path or "", platform or ""),
+                       (url, title, date, account, status, file_path, platform, fingerprint)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (url, title or "", date_str, account or "", status, file_path or "", platform or "", fingerprint),
                 )
             return True
         except Exception as e:

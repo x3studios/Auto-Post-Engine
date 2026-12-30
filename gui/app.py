@@ -6,6 +6,10 @@ window where you sign in once.
 """
 
 import datetime
+import shutil
+import hashlib
+from pathlib import Path
+from gui.shell import Desktop, button, label
 import glob
 import json
 import logging
@@ -133,6 +137,15 @@ def get_stylesheet():
     QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }
 
     QLabel { background: transparent; color: #FFFFFF; }
+    QLabel#metric { font-size: 30px; font-weight: 600; color: $ACCENT; }
+    QFrame#nowPlaying {
+        background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #263849,stop:1 #25282c);
+        border: 1px solid rgba(255,255,255,.1);
+        border-radius: 10px;
+    }
+    QMenu {background:#292929; padding:5px; border:1px solid #555;}
+    QMenu::item {padding:8px 20px;}
+    QMenu::item:selected {background:#414141;}
     QLabel#pageTitle { font-size: 28px; font-weight: 600; }
     QLabel#pageSubtitle { font-size: 13px; color: $TEXT2; }
     QLabel#cardTitle { font-size: 15px; font-weight: 600; }
@@ -865,19 +878,48 @@ class UpdateDialog(QDialog):
         super().reject()
 
 
-class MainWindow(QMainWindow):
+class ImportList(QListWidget):
+    def __init__(self, owner):
+        super().__init__()
+        self.owner = owner
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls():
+            self.owner.dragEnterEvent(event)
+        else:
+            super().dragEnterEvent(event)
+
+    def dragMoveEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            super().dragMoveEvent(event)
+
+    def dropEvent(self, event):
+        if event.mimeData().hasUrls():
+            self.owner.dropEvent(event)
+        else:
+            super().dropEvent(event)
+
+
+class MainWindow(Desktop, QMainWindow):
     log_signal = Signal(str, str)     # message, level
     status_signal = Signal(str, int)  # text, percent (-1 = no change)
     batch_done = Signal()
     update_checked = Signal(object)
+    draft_ready = Signal(object,str)
     feed_result = Signal(object, object, str)
 
     def __init__(self):
         super().__init__()
         self.running = False
         self.paused = False
+        self._loading = False
         self._config_dirty = False
         self.channels = []
+        self.pending = []
+        self.dismissed = []
+        self.tray = None
         self._busy = self._lookup = False
         self._active_feed = None
         self._update_checking = False
@@ -922,13 +964,21 @@ class MainWindow(QMainWindow):
         self.batch_done.connect(self._on_batch_done, Qt.QueuedConnection)
         self.update_checked.connect(self._on_update_checked, Qt.QueuedConnection)
 
+        self.draft_ready.connect(self._show_draft,Qt.QueuedConnection)
         self.feed_result.connect(self._feed_ready, Qt.QueuedConnection)
         self._load_config()
         self._refresh_channels()
         self.scheduler = QTimer(self)
         self.scheduler.timeout.connect(lambda: self._check_channels(False))
         self.scheduler.start(30000)
-        self._navigate(0)
+        self._apply_skin()
+        self._desktop_init()
+        if self.clean_old.isChecked():
+            self._cleanup()
+        self.refresh_timer = QTimer(self)
+        self.refresh_timer.timeout.connect(lambda: self._redraw() if self.stack.currentIndex() in (4,5) else None)
+        self.refresh_timer.start(60000)
+        self._navigate(4)
         QTimer.singleShot(150, self._check_recovery)
         QTimer.singleShot(1800, self._auto_check_updates)
 
@@ -977,14 +1027,15 @@ class MainWindow(QMainWindow):
         self._nav_group = QButtonGroup(self)
         self._nav_group.setExclusive(True)
         self._nav_buttons = []
-        for index, text in enumerate(("Home", "History", "Settings", "Channels")):
+        for index, text in enumerate(("Queue", "History", "Settings", "Channels", "Dashboard", "Schedule")):
             btn = NavButton(text)
             btn.clicked.connect(lambda checked=False, i=index: self._navigate(i))
             self._nav_group.addButton(btn)
             self._nav_buttons.append(btn)
-            side_layout.addWidget(btn)
-
+        for i in (4, 0, 3, 5, 1):
+            side_layout.addWidget(self._nav_buttons[i])
         side_layout.addStretch()
+        side_layout.addWidget(self._nav_buttons[2])
 
         self.side_status = QLabel("Ready")
         self.side_status.setObjectName("captionDim")
@@ -999,6 +1050,8 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self._build_history_page())
         self.stack.addWidget(self._build_settings_page())
         self.stack.addWidget(self._build_channels_page())
+        self.stack.addWidget(self._dashboard())
+        self.stack.addWidget(self._schedule_page())
         root_layout.addWidget(self.stack, 1)
 
     def _page(self):
@@ -1019,29 +1072,30 @@ class MainWindow(QMainWindow):
     def _build_home_page(self):
         page, layout = self._page()
 
-        title = QLabel("Home")
+        title = QLabel("Queue")
         title.setObjectName("pageTitle")
         layout.addWidget(title)
-        subtitle = QLabel("Split long videos or copy Shorts and TikToks whole. Use Channels to schedule uploads.")
+        subtitle = QLabel("Paste video links or drop files here. Shorts and TikTok clips stay whole.")
         subtitle.setObjectName("pageSubtitle")
         subtitle.setWordWrap(True)
         layout.addWidget(subtitle)
 
         # 1. Links
-        links_card, links_layout = make_card("1 · Add video links")
+        links_card, links_layout = make_card("Sources")
         add_row = QHBoxLayout()
         add_row.setSpacing(8)
         self.url_input = QLineEdit()
-        self.url_input.setPlaceholderText("Paste YouTube, Shorts or TikTok links")
+        self.url_input.setPlaceholderText("Paste links from sites supported by yt-dlp")
         self.url_input.returnPressed.connect(self._add_to_queue)
         add_row.addWidget(self.url_input, 1)
         self.add_btn = QPushButton("Add")
         self.add_btn.setObjectName("accent")
         self.add_btn.clicked.connect(self._add_to_queue)
         add_row.addWidget(self.add_btn)
+        add_row.addWidget(button("Files…",self._choose_files))
         links_layout.addLayout(add_row)
 
-        self.queue_list = QListWidget()
+        self.queue_list = ImportList(self)
         self.queue_list.setFixedHeight(112)
         self.queue_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.queue_list.setDragDropMode(QAbstractItemView.InternalMove)
@@ -1054,22 +1108,29 @@ class MainWindow(QMainWindow):
         self.remove_btn.clicked.connect(self._remove_selected)
         self.remove_btn.setEnabled(False)
         queue_btns.addWidget(self.remove_btn)
+        queue_btns.addWidget(button("Move to top", self._priority))
+        queue_btns.addWidget(button("Preview", self._preview_selected))
         self.clear_btn = QPushButton("Clear queue")
         self.clear_btn.clicked.connect(self._clear_queue)
         queue_btns.addWidget(self.clear_btn)
-        self.queue_count = QLabel("0 links")
+        self.queue_count = QLabel("0 items")
         self.queue_count.setObjectName("caption")
         queue_btns.addStretch()
         queue_btns.addWidget(self.queue_count)
         links_layout.addLayout(queue_btns)
         layout.addWidget(links_card)
+        layout.addLayout(self._presets_row())
 
         # 2. Options
-        options_card, options_layout = make_card("2 · Choose what to do")
-        self.platform_combo = make_combo(PLATFORM_OPTIONS, "youtube")
+        options_card, options_layout = make_card("Processing")
+        self.platform_combo = make_combo(PLATFORM_OPTIONS, "none")
         options_layout.addWidget(make_row(
             "Upload to", "Where finished parts are posted", self.platform_combo))
 
+        self.profile = make_combo([("Default account","default")]+[(f"Account {i}",str(i)) for i in range(2,6)])
+        options_layout.addWidget(make_row("Account slot","Each slot has separate YouTube and TikTok sign-ins",self.profile))
+        self.dedup = ToggleSwitch(False)
+        options_layout.addWidget(make_row("Skip identical files","Check file contents against completed jobs",self.dedup))
         self.duration_combo = make_combo(
             [(f"{s} seconds", s) for s in (30, 45, 60, 90, 120, 180, 240, 300)], "60")
         options_layout.addWidget(make_row(
@@ -1092,21 +1153,41 @@ class MainWindow(QMainWindow):
         options_layout.addWidget(make_row(
             "Delete files after upload", "Remove downloaded and processed files when done",
             self.autodel_toggle))
+        self.layout_mode = make_combo([("Fit with padding","fit"),("Centre crop","crop")])
+        self.quality = make_combo([("Balanced","23"),("High","18"),("Smaller files","28")])
+        self.normalise = ToggleSwitch(False)
+        self.keep_full = ToggleSwitch(False)
+        self.thumbnail = ToggleSwitch(False)
+        self.encoder = make_combo([("CPU","libx264"),("NVIDIA","h264_nvenc"),("Intel","h264_qsv"),("AMD","h264_amf")])
+        for name, text, control in (
+            ("Vertical layout","Used with Fit 9:16",self.layout_mode),
+            ("Keep all videos whole","Skip splitting even for long videos",self.keep_full),
+            ("Audio normalisation","Even out playback volume",self.normalise),
+            ("Quality",None,self.quality),
+            ("Encoder","Falls back to CPU if unavailable",self.encoder),
+            ("Generate thumbnails","Save a JPEG for each part",self.thumbnail)):
+            options_layout.addWidget(make_row(name,text,control))
         layout.addWidget(options_card)
 
         # 3. Details
-        details_card, details_layout = make_card("3 · Video details (optional)")
+        details_card, details_layout = make_card("Post details")
         self.title_input = QLineEdit()
-        self.title_input.setPlaceholderText("Keep the original YouTube title")
+        self.title_input.setPlaceholderText("{title} · optional template")
         details_layout.addWidget(make_row("Title", None, self.title_input))
 
+        self.description_input = QLineEdit()
+        self.description_input.setPlaceholderText("Optional description · {title} and {part}")
+        details_layout.addWidget(make_row("YouTube description",None,self.description_input))
         self.tags_input = QLineEdit()
         self.tags_input.setPlaceholderText("#shorts #fyp")
         details_layout.addWidget(make_row(
             "Hashtags", "Used as YouTube description and TikTok caption", self.tags_input))
 
+        self.draft_btn = button("Draft with local AI…", self._draft)
+        details_layout.addWidget(self.draft_btn)
         self.preview = QLabel()
         self.preview.setObjectName("captionDim")
+        self.preview.setTextFormat(Qt.PlainText)
         self.preview.setTextFormat(Qt.PlainText)
         self.preview.setWordWrap(True)
         details_layout.addWidget(self.preview)
@@ -1195,17 +1276,34 @@ class MainWindow(QMainWindow):
         self.source_input = QLineEdit()
         self.source_input.setPlaceholderText("YouTube @handle, channel /shorts URL or TikTok profile URL")
         form.addWidget(self.source_input)
+        self.include = QLineEdit()
+        self.include.setPlaceholderText("Include any keyword, separated by commas")
+        self.exclude = QLineEdit()
+        self.exclude.setPlaceholderText("Exclude keywords")
+        form.addWidget(self.include)
+        form.addWidget(self.exclude)
+        self.length_filter = make_combo([("Any length","all"),("Up to 3 minutes","short"),("Over 3 minutes","long")])
+        self.review = ToggleSwitch(False)
+        self.window_hours = make_combo([("All day","any"),("Morning · 06–12","6-12"),("Afternoon · 12–18","12-18"),("Evening · 18–23","18-23")])
+        self.daily = make_combo([("No limit",0),("1 per day",1),("2 per day",2),("4 per day",4),("8 per day",8)])
+        form.addWidget(make_row("Duration","Requires duration metadata when filtered",self.length_filter))
+        form.addWidget(make_row("Check window","Local time",self.window_hours))
+        form.addWidget(make_row("Daily limit","Scheduled videos from this feed",self.daily))
+        form.addWidget(make_row("Review first","Send links to Schedule instead of posting",self.review))
         self.pick_mode = make_combo([("Newest unseen", "newest"), ("Random unseen", "random")])
         self.interval = make_combo([("Every hour", 1), ("Every 3 hours", 3), ("Every 6 hours", 6),
                                     ("Every 12 hours", 12), ("Daily", 24), ("Weekly", 168)], 24)
         self.destination = make_combo(PLATFORM_OPTIONS, "none")
         form.addWidget(make_row("Choose a video", "From up to 100 recent posts", self.pick_mode))
         form.addWidget(make_row("Repeat", "First check runs after one interval", self.interval))
-        form.addWidget(make_row("Destination", "Uses Home settings and visibility saved when you follow", self.destination))
+        form.addWidget(make_row("Destination", "Uses Queue settings saved when you follow", self.destination))
         follow = QPushButton("Follow and schedule")
         follow.setObjectName("accent")
         follow.clicked.connect(self._follow)
-        form.addWidget(follow)
+        buttons = QHBoxLayout()
+        buttons.addWidget(follow,1)
+        buttons.addWidget(button("Import list…",self._bulk_sources))
+        form.addLayout(buttons)
         layout.addWidget(card)
         card, form = make_card("Following")
         self.schedule_card = card
@@ -1213,11 +1311,11 @@ class MainWindow(QMainWindow):
         self.following.setMinimumHeight(138)
         form.addWidget(self.following)
         actions = QHBoxLayout()
-        for label, callback in (("Run now", self._check_channels), ("Pause / resume", self._pause_channel),
+        for label, callback in (("Run now", self._check_channels), ("Set date…",self._reschedule), ("Pause / resume", self._pause_channel),
                                 ("Unfollow", self._unfollow)):
-            button = QPushButton(label)
-            button.clicked.connect(lambda checked=False, fn=callback: fn())
-            actions.addWidget(button)
+            action = QPushButton(label)
+            action.clicked.connect(lambda checked=False, fn=callback: fn())
+            actions.addWidget(action)
         form.addLayout(actions)
         self.feed_status = QLabel("Select a channel to manage its schedule.")
         self.feed_status.setTextFormat(Qt.PlainText)
@@ -1232,10 +1330,10 @@ class MainWindow(QMainWindow):
         self.following.clear()
         for feed in self.channels:
             when = time.strftime("%d %b %H:%M", time.localtime(feed["due"])) if feed["enabled"] else "Paused"
-            target = PLATFORM_LABELS[feed["platform"]]
+            target = "Review inbox" if feed.get("review") else PLATFORM_LABELS[feed["platform"]]
             if feed["platform"] in ("youtube", "both"):
                 target += " (" + feed["visibility"] + ")"
-            self.following.addItem(f"{feed['url']}\n{feed['mode'].title()} · {target} · Every {feed['hours']}h · {when}")
+            self.following.addItem(f"{feed['url']}    ·    Account {feed.get('profile','default')}\n{feed['mode'].title()} · {target} · Every {feed['hours']}h · {when}")
         if self.channels:
             self.following.setCurrentRow(max(0, min(index, len(self.channels)-1)))
 
@@ -1251,18 +1349,14 @@ class MainWindow(QMainWindow):
         hours = self.interval.currentData()
         platform = self.destination.currentData()
         visibility = self.visibility_combo.currentData()
-        if platform != "none":
+        if platform != "none" and not self.review.isChecked():
             target = PLATFORM_LABELS[platform]
             if platform in ("youtube", "both"):
                 target += f" ({visibility})"
             if not self._show_notice(notices.Notice("question", "Enable scheduled uploads?",
-                    f"Post one unseen video from {url} to {target} every {hours} hours?")):
+                    f"Post one unseen video from {url} to {target} via {self.profile.currentText()} every {hours} hours?")):
                 return
-        settings = self._job_options()
-        if "{title}" not in settings["title"]:
-            settings["title"] = ""
-        settings.update(url=url, mode=self.pick_mode.currentData(), hours=hours, platform=platform,
-                        due=time.time() + hours * 3600, enabled=True)
+        settings = self._new_feed(url)
         self.channels.append(settings)
         self.source_input.clear()
         self._refresh_channels()
@@ -1274,13 +1368,33 @@ class MainWindow(QMainWindow):
             return
         self.feed_status.setText("Following. Choose Run now to check before the first interval.")
 
+    def _new_feed(self,url):
+        hours = self.interval.currentData()
+        platform = self.destination.currentData()
+        settings = self._job_options()
+        if "{title}" not in settings["title"]:
+            settings["title"] = ""
+        if "{title}" not in settings["description"]:
+            settings["description"] = ""
+        settings.update(include=self.include.text(),exclude=self.exclude.text(),
+                        length=self.length_filter.currentData(),window=self.window_hours.currentData(),
+                        daily=self.daily.currentData(),review=self.review.isChecked())
+        settings.update(url=url, mode=self.pick_mode.currentData(), hours=hours, platform=platform,
+                        due=time.time() + hours * 3600, enabled=True)
+        return settings
+
     def _pause_channel(self):
         index = self.following.currentRow()
         if index >= 0:
             feed = self.channels[index]
+            if not feed["enabled"] and not feed.get("review") and feed["platform"] != "none":
+                if not self._show_notice(notices.Notice("question","Resume scheduled uploads?",
+                        f"Post from {feed['url']} to {PLATFORM_LABELS[feed['platform']]} using account {feed.get('profile','default')}?")):
+                    return
             feed["enabled"] = not feed["enabled"]
             if feed["enabled"]:
-                feed["due"] = time.time() + feed["hours"] * 3600
+                if feed["due"] <= time.time():
+                    feed["due"] = time.time() + feed["hours"] * 3600
             self._refresh_channels()
             self._save_config()
 
@@ -1305,7 +1419,8 @@ class MainWindow(QMainWindow):
                 self.feed_status.setText("Resume this schedule before running it.")
                 return
         else:
-            due = [f for f in self.channels if f["enabled"] and f["due"] <= time.time()]
+            from modules.channels import eligible
+            due = [f for f in self.channels if eligible(f, datetime.datetime.now())]
             if not due:
                 return
             feed = min(due, key=lambda f: f["due"])
@@ -1316,14 +1431,21 @@ class MainWindow(QMainWindow):
         self.feed_status.setText("Checking " + feed["url"])
         queued = {video_key(self.queue_list.item(i).text()) for i in range(self.queue_list.count())}
 
+        queued.update(video_key(url) for url in self.pending)
+        queued.update(self.dismissed)
         def lookup():
             try:
                 seen = queued | {video_key(url) for url in self.db.scheduled_history()}
-                url = select_video(feed["url"], feed["mode"], seen)
+                url = select_video(feed["url"], feed["mode"], seen, feed)
                 self.feed_result.emit(feed, url, "")
             except Exception as exc:
                 self.feed_result.emit(feed, None, str(exc)[:250])
         threading.Thread(target=lookup, daemon=True).start()
+
+    def _increment_feed(self, feed):
+        today = datetime.date.today().isoformat()
+        feed["count"] = 1 + (feed.get("count",0) if feed.get("day")==today else 0)
+        feed["day"] = today
 
     def _feed_ready(self, feed, url, error):
         self._lookup = False
@@ -1343,7 +1465,14 @@ class MainWindow(QMainWindow):
         if any(video_key(self.queue_list.item(i).text()) == video_key(url) for i in range(self.queue_list.count())):
             self.feed_status.setText("Already in the manual queue.")
             return
-        self.feed_status.setText("Running " + url + " · See Home for progress.")
+        if feed.get("review"):
+            self.pending.append(url)
+            self._increment_feed(feed)
+            self.inbox.setPlainText("\n".join(self.pending))
+            self.feed_status.setText("Video ready for review in Schedule.")
+            self._save_config()
+            return
+        self.feed_status.setText("Running " + url + " · See Dashboard for progress.")
         self._start_batch(feed=feed, scheduled_url=url)
 
     def _build_history_page(self):
@@ -1370,7 +1499,12 @@ class MainWindow(QMainWindow):
         btns.addStretch()
         layout.addLayout(btns)
 
+        self.history_search = QLineEdit()
+        self.history_search.setPlaceholderText("Search titles, dates, links or destinations   ·   Ctrl+F")
+        self.history_search.textChanged.connect(self._refresh_history)
+        layout.addWidget(self.history_search)
         self.history_output = QPlainTextEdit()
+        self.history_output.setMinimumHeight(340)
         self.history_output.setReadOnly(True)
         layout.addWidget(self.history_output, 1)
         return page
@@ -1381,10 +1515,11 @@ class MainWindow(QMainWindow):
         title.setObjectName("pageTitle")
         layout.addWidget(title)
 
+        self._desktop_settings(layout)
         about_card, about_layout = make_card("About")
         about = QLabel(
             f"{APP_NAME}  ·  Version {APP_VERSION}\n"
-            "Downloads from YouTube, splits into parts, and uploads to YouTube or TikTok."
+            "Import local videos and supported links. Publish to YouTube or TikTok."
         )
         about.setWordWrap(True)
         about_layout.addWidget(about)
@@ -1432,6 +1567,9 @@ class MainWindow(QMainWindow):
         open_btn = QPushButton("Open data folder")
         open_btn.clicked.connect(self._open_data_folder)
         storage_layout.addWidget(open_btn)
+        self.clean_old=ToggleSwitch(False)
+        storage_layout.addWidget(make_row("Clean up at startup","Only temporary downloads older than 7 days",self.clean_old))
+        storage_layout.addWidget(button("Clean old temporary files now",self._cleanup))
         layout.addWidget(storage_card)
 
         tools_card, tools_layout = make_card("Video tools")
@@ -1454,6 +1592,8 @@ class MainWindow(QMainWindow):
     def _navigate(self, index):
         if index < 0 or index >= self.stack.count():
             return
+        if index in (4,5):
+            self._redraw()
         previous = self.stack.currentIndex()
         self.stack.setCurrentIndex(index)
         page = self.stack.currentWidget()
@@ -1571,20 +1711,23 @@ class MainWindow(QMainWindow):
 
     def _on_status(self, text, percent):
         if text:
+            self.live_text.setText(text)
             self.status_text.setText(text)
             self.side_status.setToolTip(text)
             self.side_status.setText(self.side_status.fontMetrics().elidedText(text, Qt.ElideRight, self.side_status.width()))
         if percent is not None and percent >= 0:
+            self.live_bar.setValue(percent)
+            self.live_pct.setText(f"{percent}%")
             self.progress.setValue(max(0, min(100, int(percent))))
 
     # ------------------------------------------------------------------ queue
     def _update_queue_buttons(self):
         count = self.queue_list.count()
-        self.queue_count.setText(f"{count} link" + ("" if count == 1 else "s"))
+        self.queue_count.setText(notices.plural(count, "item"))
         self.remove_btn.setEnabled(bool(self.queue_list.selectedItems()) and not self.running)
 
     def _add_to_queue(self):
-        if self.running:
+        if self._busy:
             return
         raw = self.url_input.text().strip()
         if not raw:
@@ -1598,7 +1741,7 @@ class MainWindow(QMainWindow):
                 self._show_notice(notices.invalid_link(url))
                 invalid += 1
                 continue
-            if self.queue_list.findItems(url, Qt.MatchExactly):
+            if any(video_key(self.queue_list.item(i).text())==video_key(url) for i in range(self.queue_list.count())):
                 self._log(f"Already queued: {url}")
                 continue
             repeat = self.db.check_exists(url)
@@ -1620,6 +1763,7 @@ class MainWindow(QMainWindow):
             parts.append(f"Skipped {notices.plural(invalid, 'invalid link')}.")
         if parts:
             self._on_status(" ".join(parts), -1)
+            self._redraw()
 
     def _remove_selected(self):
         removed = len(self.queue_list.selectedItems())
@@ -1641,17 +1785,21 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ history
     def _refresh_history(self):
-        rows = self.db.get_all_history()
+        query = self.history_search.text().casefold().strip()
+        rows = [row for row in self.db.get_all_history() if query in " ".join(map(str,row)).casefold()]
+        if query and not rows:
+            self.history_output.setPlainText("No matching videos.")
+            return
         if not rows:
             self.history_output.setPlainText("No history yet. Finished jobs appear here.")
             return
         labels = {"youtube": "YouTube", "tiktok": "TikTok", "both": "YouTube + TikTok"}
         lines = [f"{'Date':<20} | {'Platform':<16} | {'Status':<10} | Title", "-" * 96]
-        for url, title, date, _account, status, _path, platform in rows:
+        for url, title, date, account, status, _path, platform in rows:
             shown_platform = labels.get((platform or "").lower(), platform or "-")
             lines.append(
                 f"{(date or ''):<20} | {shown_platform:<16} | {(status or ''):<10} | "
-                f"{title or url}"
+                f"{title or url}   ·   {account or 'default'}"
             )
         self.history_output.setPlainText("\n".join(lines))
 
@@ -1697,8 +1845,14 @@ class MainWindow(QMainWindow):
         self.youtube.set_browser_preference(browser)
         self._save_config()
 
+    _combos = ("profile", "skin", "accent", "space", "retries", "rate", "quality", "encoder", "layout_mode")
+    _switches = ("clean_old", "dedup", "background", "notifications", "keep_full", "normalise", "thumbnail")
+
     def _save_config(self):
+        if self._loading:
+            return False
         data = {
+            "description": self.description_input.text() if "{title}" in self.description_input.text() else "",
             "title": self.title_input.text() if "{title}" in self.title_input.text() else "",
             "tags": self.tags_input.text(),
             "dur": get_combo_value(self.duration_combo),
@@ -1710,6 +1864,11 @@ class MainWindow(QMainWindow):
             "visibility": get_combo_value(self.visibility_combo),
             "browser": get_combo_value(self.browser_combo),
             "channels": self.channels,
+            "pending": self.pending,
+            "dismissed": self.dismissed,
+            "presets": self.presets,
+            **{key: getattr(self,key).currentData() for key in self._combos},
+            **{key: getattr(self,key).isChecked() for key in self._switches},
             "auto_update": self.auto_update_toggle.isChecked(),
         }
         try:
@@ -1718,6 +1877,9 @@ class MainWindow(QMainWindow):
             fd, tmp_path = tempfile.mkstemp(dir=directory, suffix=".tmp")
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=4)
+            if os.path.isfile(self.config_path) and not getattr(self,"_backed_up",False):
+                shutil.copyfile(self.config_path,self.config_path+".backup")
+                self._backed_up=True
             os.replace(tmp_path, self.config_path)
             return True
         except Exception as e:
@@ -1728,20 +1890,39 @@ class MainWindow(QMainWindow):
         if not os.path.isfile(self.config_path):
             return
         try:
+            self._loading = True
             with open(self.config_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
             if not isinstance(data, dict):
                 return
+            self.presets = {k:v for k,v in data.get("presets",{}).items() if isinstance(v,dict)}
+            self.preset.clear()
+            self.preset.addItem("Saved presets","")
+            for name in self.presets:
+                self.preset.addItem(name,name)
+            self.dismissed = [key for key in data.get("dismissed",[]) if isinstance(key,str)]
+            self.pending = [url for url in data.get("pending",[]) if isinstance(url,str) and url.startswith("https://")]
+            for key in self._combos:
+                if key in data:
+                    set_combo_value(getattr(self,key),data[key])
+            for key in self._switches:
+                if key in data:
+                    getattr(self,key).setChecked(bool(data[key]),animate=False)
             for item in data.get("channels", []):
                 try:
                     if (isinstance(item, dict) and item["platform"] in PLATFORM_LABELS
                             and item["mode"] in ("newest", "random") and item["hours"] in (1, 3, 6, 12, 24, 168)
                             and isinstance(item["due"], (int, float)) and isinstance(item["enabled"], bool)
+                            and item.get("profile","default") in ("default","2","3","4","5")
+                            and item.get("window","any") in ("any","6-12","12-18","18-23")
+                            and item.get("daily",0) in (0,1,2,4,8)
                             and item["visibility"] in ("public", "private", "unlisted")
                             and item["url"] == channel_url(item["url"])):
                         self.channels.append({**self._job_options(), **item})
                 except (KeyError, TypeError, ValueError):
                     continue
+            if "{title}" in str(data.get("description","")):
+                self.description_input.setText(str(data["description"]))
             if "{title}" in str(data.get("title", "")):
                 self.title_input.setText(str(data["title"]))
             if "tags" in data:
@@ -1769,6 +1950,8 @@ class MainWindow(QMainWindow):
                 self.auto_update_toggle.setChecked(bool(data["auto_update"]), animate=False)
         except Exception as e:
             logging.warning(f"Could not load config: {e}")
+        finally:
+            self._loading=False
 
     # ------------------------------------------------------------------ updates
     def _auto_check_updates(self):
@@ -1842,12 +2025,15 @@ class MainWindow(QMainWindow):
     def _job_options(self):
         platform = get_combo_value(self.platform_combo) or "youtube"
         return {
+            **{key: getattr(self,key).currentData() for key in ("profile","quality","encoder","layout_mode")},
+            **{key: getattr(self,key).isChecked() for key in ("dedup","keep_full","normalise","thumbnail")},
             "dur": int(get_combo_value(self.duration_combo) or 60),
             "crop": self.crop_toggle.isChecked(),
             "speed": self.speed_toggle.isChecked(),
             "platform": platform,
             "title": self.title_input.text().strip(),
             "tags": self.tags_input.text().strip(),
+            "description": self.description_input.text().strip(),
             "throttle": int(get_combo_value(self.throttle_combo) or 0),
             "autodel": self.autodel_toggle.isChecked(),
             "visibility": get_combo_value(self.visibility_combo) or "public",
@@ -1873,6 +2059,8 @@ class MainWindow(QMainWindow):
         self._batch_summary = None
         self.downloader.reset()
         self.processor.reset()
+        for uploader in (self.tiktok,self.youtube):
+            uploader.select_profile(options.get("profile","default"))
         self.tiktok.reset()
         self.youtube.reset()
         self.youtube.visibility = options["visibility"]
@@ -1890,7 +2078,8 @@ class MainWindow(QMainWindow):
         self._fade_in(self.stop_btn)
         self._locked = (self.queue_list, self.title_input, self.tags_input, self.platform_combo,
                         self.visibility_combo, self.browser_combo, self.duration_combo,
-                        self.throttle_combo, self.crop_toggle, self.speed_toggle, self.autodel_toggle)
+                        self.throttle_combo, self.crop_toggle, self.speed_toggle, self.autodel_toggle,
+                        self.description_input, self.dedup, self.profile, self.quality, self.encoder, self.layout_mode, self.keep_full, self.thumbnail, self.normalise)
         for control in self._locked:
             control.setEnabled(False)
         self.add_btn.setEnabled(False)
@@ -1898,9 +2087,13 @@ class MainWindow(QMainWindow):
         self.clear_btn.setEnabled(False)
         self.progress.setValue(0, animate=False)
 
-        config = dict(options, queue=queue, repeat=set() if feed else
+        self._redraw()
+        self.live_bar.setValue(0,animate=False)
+        self.live_pct.setText("0%")
+        self.downloader.rate = self.rate.currentData()
+        config = dict(options, space=self.space.currentData(), retries=self.retries.currentData(), queue=queue, repeat=set() if feed else
                       {url for i, url in enumerate(queue) if self.queue_list.item(i).data(Qt.UserRole)})
-        self._log(f"Batch started: {notices.plural(len(queue), 'link')}.")
+        self._log(f"Batch started: {notices.plural(len(queue), 'item')}.")
         self._worker = threading.Thread(target=self._batch_work, args=(config,), daemon=True)
         self._worker.start()
 
@@ -1908,6 +2101,7 @@ class MainWindow(QMainWindow):
         if not self.running:
             return
         self.paused = not self.paused
+        self._redraw()
         if self.paused:
             self.pause_btn.setText("Resume")
             self._log("Pause requested. The current step will finish first.")
@@ -1972,7 +2166,7 @@ class MainWindow(QMainWindow):
 
                 # ---------------- download (0-30%)
                 checkpoint(i, "download")
-                self._log("Downloading...")
+                self._log("Reading local video..." if os.path.isfile(url) else "Downloading...")
                 stage_msg = {"text": "Starting download..."}
 
                 def download_progress(pct, msg, stage_msg=stage_msg):
@@ -1981,8 +2175,24 @@ class MainWindow(QMainWindow):
                     mapped = int((pct or 0) * 0.30)
                     self.status_signal.emit(stage_msg["text"], mapped)
 
-                self.downloader.reset()
-                filepath = self.downloader.download_video(url, progress_callback=download_progress)
+                if shutil.disk_usage(self.base_dir).free < config["space"]*2**30:
+                    self._log("Insufficient free space. Check Settings.", "error")
+                    failed_jobs += 1
+                    continue
+                local = os.path.isfile(url)
+                if local:
+                    filepath = url
+                    self.downloader.last_title = Path(url).stem
+                else:
+                    for attempt in range(config["retries"]+1):
+                        if not self.running:
+                            break
+                        self.downloader.reset()
+                        filepath = self.downloader.download_video(url, progress_callback=download_progress)
+                        if filepath or attempt == config["retries"] or not self.running:
+                            break
+                        self._log(f"Download failed. Retrying in {2**attempt}s…")
+                        time.sleep(2**attempt)
                 if not self.running:
                     break
                 if not filepath or not os.path.isfile(filepath):
@@ -1991,9 +2201,24 @@ class MainWindow(QMainWindow):
                     self.status_signal.emit(notice.status, -1)
                     failed_jobs += 1
                     continue
+                fingerprint = ""
+                if config.get("dedup"):
+                    digest = hashlib.sha256()
+                    with open(filepath,"rb") as stream:
+                        while self.running:
+                            block = stream.read(1024*1024)
+                            if not block:
+                                break
+                            digest.update(block)
+                    if not self.running:
+                        break
+                    fingerprint = digest.hexdigest()
+                    if self.db.has_content(fingerprint):
+                        self._log("Skipped identical video already in history.")
+                        continue
                 video_title = resolve_title(self.downloader.last_title, config["title"])
                 self._log(f"Title: {video_title}")
-                self._log(f"Downloaded: {os.path.basename(filepath)}")
+                self._log(f"Source: {os.path.basename(filepath)}")
 
                 self._wait_if_paused()
                 if not self.running:
@@ -2007,9 +2232,10 @@ class MainWindow(QMainWindow):
                     if msg:
                         self.status_signal.emit(msg, -1 if pct is None else 30 + int(pct * 0.40))
 
+                self.processor.options = config
                 parts = self.processor.segment_video(
                     filepath, config["dur"], config["crop"], config["speed"],
-                    progress_callback=process_progress, keep_whole=short_form(url),
+                    progress_callback=process_progress, keep_whole=config["keep_full"] or short_form(url),
                 )
                 if not self.running:
                     break
@@ -2052,7 +2278,8 @@ class MainWindow(QMainWindow):
 
                             if target == "youtube":
                                 ok = self.youtube.upload_video(
-                                    part, youtube_title, with_tags("", config["tags"]),
+                                    part, youtube_title, with_tags(config.get("description","").replace(
+                                        "{title}",video_title).replace("{part}",part_label), config["tags"]),
                                     progress_callback=upload_progress,
                                 )
                                 uploader = self.youtube
@@ -2085,7 +2312,7 @@ class MainWindow(QMainWindow):
                     db_platform = ""
 
                 if failed == 0:
-                    if not self.db.add_entry(url, video_title, "", status=status, platform=db_platform):
+                    if not self.db.add_entry(url, video_title, config["profile"], status=status, platform=db_platform, fingerprint=fingerprint):
                         failed_jobs += 1
                         self._log(f"Job {i+1}: {status}, but history could not be saved.", "error")
                         continue
@@ -2108,7 +2335,7 @@ class MainWindow(QMainWindow):
                 if targets and not failed and config["autodel"]:
                     for part in parts:
                         self.processor._safe_remove(part)
-                    if os.path.isfile(filepath):
+                    if not local and os.path.isfile(filepath):
                         self.processor._safe_remove(filepath)
 
                 # throttle
@@ -2148,6 +2375,8 @@ class MainWindow(QMainWindow):
                 self.queue_list.item(i).setData(Qt.UserRole, False)
             if "{title}" not in self.title_input.text():
                 self.title_input.clear()
+            if "{title}" not in self.description_input.text():
+                self.description_input.clear()
         if self.stack.currentIndex() == 1:
             self._refresh_history()
         self._hide_widget(self.pause_btn)
@@ -2158,6 +2387,8 @@ class MainWindow(QMainWindow):
         if feed:
             self.schedule_card.setEnabled(True)
             feed["enabled"] = self._batch_summary["ok"] == 1
+            if feed["enabled"]:
+                self._increment_feed(feed)
             message = "Scheduled job finished." if feed["enabled"] else "Schedule paused. Check Activity before resuming."
             self.feed_status.setText(message)
             self._refresh_channels()
@@ -2173,10 +2404,18 @@ class MainWindow(QMainWindow):
         }
         level, text = notices.batch_result(**summary)
         self._on_log(text, level)
-        self._on_status(text, -1)
+        self._on_status(text, 100 if summary["ok"] == summary["total"] else -1)
+        self._redraw()
+        if self.tray and self.notifications.isChecked():
+            self.tray.showMessage(APP_NAME,text)
 
     # ------------------------------------------------------------------ exit
     def closeEvent(self, event):
+        if not self._exiting and self.background.isChecked() and self.tray:
+            self.hide()
+            event.ignore()
+            return
+        self.refresh_timer.stop()
         self.scheduler.stop()
         self.running = False
         self.paused = False
@@ -2218,7 +2457,16 @@ def main():
     app.setPalette(palette)
 
     window = MainWindow()
-    window.show()
+    if "--smoke-test" in sys.argv and app.platformName()=="offscreen":
+        window.show()
+        for page in range(window.stack.count()):
+            window._navigate(page)
+            app.processEvents()
+        Path(app_dir(),"smoke-ok").write_text(APP_VERSION)
+        window._quit()
+        return
+    if "--tray" not in sys.argv or not window.tray:
+        window.show()
     sys.exit(app.exec())
 
 

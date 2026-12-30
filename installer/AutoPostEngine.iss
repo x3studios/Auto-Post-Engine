@@ -1,6 +1,6 @@
 ; Inno Setup script for Auto Post Engine
 #ifndef MyAppVersion
-  #define MyAppVersion "0.0.7"
+  #define MyAppVersion "0.0.8"
 #endif
 
 #define MyAppName "Auto Post Engine"
@@ -17,7 +17,7 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=..\dist
-OutputBaseFilename=AutoPostEngine-{#MyAppVersion}-Setup
+OutputBaseFilename=AutoPostEngine-{#MyAppVersion}-core
 SetupIconFile=icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/max
@@ -26,7 +26,7 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
+
 CloseApplications=yes
 
 [Languages]
@@ -36,7 +36,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "..\dist\AutoPostEngine\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\AutoPostEngine\*"; DestDir: "{app}"; Excludes: "bin\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{src}\ffmpeg.exe"; DestDir: "{app}\bin"; Flags: external ignoreversion
+Source: "{src}\ffprobe.exe"; DestDir: "{app}\bin"; Flags: external ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -45,3 +47,26 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+var
+  LastPercent: Integer;
+
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+var
+  Pct: Integer;
+begin
+  if MaxProgress > 0 then begin
+    Pct := Round(100.0 * CurProgress / MaxProgress);
+    if Pct <> LastPercent then begin
+      SaveStringToFile(ExpandConstant('{src}\progress.txt'), IntToStr(Pct), False);
+      LastPercent := Pct;
+    end;
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssDone then
+    SaveStringToFile(ExpandConstant('{src}\location.txt'), ExpandConstant('{app}'), False);
+end;

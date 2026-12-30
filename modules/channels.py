@@ -44,7 +44,7 @@ def short_form(url):
     return host == "tiktok.com" or host.endswith(".tiktok.com") or link.path.startswith("/shorts/")
 
 
-def select_video(source, mode, seen):
+def select_video(source, mode, seen, filters=None):
     source = channel_url(source)
     options = dict(quiet=True, no_warnings=True, extract_flat=True, playlistend=100,
                    socket_timeout=15, retries=2, lazy_playlist=True)
@@ -52,7 +52,7 @@ def select_video(source, mode, seen):
     with yt_dlp.YoutubeDL(options) as client:
         feed = client.extract_info(source, download=False)
         for entry in (feed or {}).get("entries") or ():
-            if not entry or entry.get("live_status") in ("is_live", "is_upcoming", "post_live"):
+            if not entry or not matches(entry, filters or {}) or entry.get("live_status") in ("is_live", "is_upcoming", "post_live"):
                 continue
             if entry.get("availability") in ("private", "premium_only", "subscriber_only"):
                 continue
@@ -70,3 +70,29 @@ def select_video(source, mode, seen):
                 return url
             candidates[key] = url
     return random.choice(list(candidates.values())) if candidates else None
+
+
+def eligible(feed, now):
+    if not feed["enabled"] or feed["due"] > now.timestamp():
+        return False
+    if feed.get("daily") and feed.get("day") == now.date().isoformat() and feed.get("count", 0) >= feed["daily"]:
+        return False
+    window = feed.get("window","any")
+    if window == "any":
+        return True
+    start, end = map(int, window.split("-"))
+    return start <= now.hour < end
+
+
+def matches(entry, filters):
+    title = (entry.get("title") or "").casefold()
+    def terms(key):
+        return [t.strip().casefold() for t in filters.get(key,"").split(",") if t.strip()]
+    include = terms("include")
+    if include and not any(t in title for t in include):
+        return False
+    if any(t in title for t in terms("exclude")):
+        return False
+    length = filters.get("length","all")
+    duration = entry.get("duration")
+    return length=="all" or (duration is not None and (duration <= 180) == (length=="short"))

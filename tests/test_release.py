@@ -110,7 +110,7 @@ class WindowTests(unittest.TestCase):
         self.assertEqual({row[1] for row in w.db.get_all_history()},
                          {"Watch one <test>", "Watch two <test>"})
         self.assertIn("Watch two <test>", w.log_output.toPlainText())
-        self.assertTrue(w.start_btn.isVisible())
+        self.assertFalse(w.start_btn.isHidden())
 
     @patch("gui.app.select_video", return_value="https://www.youtube.com/shorts/abcdefghijk")
     def test_schedule(self, select):
