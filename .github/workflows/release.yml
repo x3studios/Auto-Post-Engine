@@ -1,8 +1,8 @@
 name: Windows release
 on:
   push:
-    branches: [main]
-    paths: ["releases/v*.md"]
+    branches: [main, setup-validation]
+    paths: ["releases/v*.md", "installer/**"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,12 +36,22 @@ jobs:
           if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
           & $iscc "/DMyAppVersion=$v" "installer\AutoPostEngine.iss"
           if ($LASTEXITCODE -ne 0) { throw "Installer failed" }
+          python installer/package.py
+          if ($LASTEXITCODE -ne 0) { throw "Online installer compilation failed" }
+          $test = Start-Process -FilePath "dist/AutoPostEngine-$v-TestSetup.exe" -ArgumentList "/VERYSILENT" -Wait -PassThru
+          if ($test.ExitCode -ne 0) { throw "Installer smoke test failed: $($test.ExitCode)" }
+          Remove-Item "dist/AutoPostEngine-$v-TestSetup.exe"
+          foreach ($file in @('AutoPostEngine.exe','bin/ffmpeg.exe','bin/ffprobe.exe')) {
+            if ((Get-FileHash "dist/smoke/$file").Hash -ne (Get-FileHash "dist/AutoPostEngine/$file").Hash) { throw "Wrong file: $file" }
+          }
+          Get-Item "dist/AutoPostEngine-$v-Setup.exe" | ForEach-Object { Write-Host "Setup bytes $($_.Length)" }
           git archive --format=zip --prefix=Auto-Post-Engine/ -o "dist/AutoPostEngine-$v-source.zip" HEAD
       - uses: actions/upload-artifact@v4
         with:
           name: windows
           path: |
             dist/*.exe
+            dist/*.gz
             dist/*.zip
           compression-level: 0
           retention-days: 3
@@ -69,10 +79,10 @@ jobs:
           echo >> "$notes"
           echo "Built from [$GITHUB_SHA]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA). Use the attached AutoPostEngine-$v-source.zip for the matching source." >> "$notes"
           cd dist
-          sha256sum *.zip *.exe > SHA256SUMS.txt
+          sha256sum *.zip *.exe *.gz > SHA256SUMS.txt
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" *.zip *.exe SHA256SUMS.txt --clobber
+            gh release upload "$tag" *.zip *.exe *.gz SHA256SUMS.txt --clobber
             gh release edit "$tag" --notes-file "../$notes"
           else
-            gh release create "$tag" *.zip *.exe SHA256SUMS.txt --target "$GITHUB_SHA" --title "Auto Post Engine $tag" --notes-file "../$notes"
+            gh release create "$tag" *.zip *.exe *.gz SHA256SUMS.txt --target "$GITHUB_SHA" --title "Auto Post Engine $tag" --notes-file "../$notes"
           fi
