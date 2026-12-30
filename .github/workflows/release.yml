@@ -4,8 +4,6 @@ on:
   push:
     tags:
       - "v*"
-    branches:
-      - freebuff/5e2f8cce5644e3b281b19623
   workflow_dispatch:
     inputs:
       version:
