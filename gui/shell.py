@@ -343,7 +343,7 @@ class Desktop:
         try:
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
                 if enabled:
-                    winreg.SetValueEx(key,"AutoPostEngine",0,winreg.REG_SZ,subprocess.list2cmdline([sys.executable,"--tray"]))
+                    winreg.SetValueEx(key,"AutoPostEngine",0,winreg.REG_SZ,subprocess.list2cmdline([os.path.join(os.path.dirname(sys.executable),"AutoPostEngine.exe"),"--tray"]))
                 else:
                     winreg.DeleteValue(key,"AutoPostEngine")
         except OSError as error:
@@ -418,6 +418,9 @@ class Desktop:
         self.history_search.setFocus()
 
     def _restore_window(self):
+        if hasattr(self,"bridge"):
+            self.bridge.restore+=1
+            return
         self.showNormal()
         self.raise_()
         self.activateWindow()

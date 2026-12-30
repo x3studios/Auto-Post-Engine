@@ -21,13 +21,21 @@ jobs:
       - run: python -m unittest discover -s tests -v
         env:
           QT_QPA_PLATFORM: offscreen
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
       - name: Package Windows app
         run: |
           $v = (Get-Content VERSION -Raw).Trim()
           if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid version" }
           python -c "from PIL import Image; Image.open('icon.png').convert('RGBA').save('installer/icon.ico', sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])"
+          dotnet publish native/Desktop.csproj -c Release -r win-x64 --self-contained true -o dist/native
+          if ($LASTEXITCODE -ne 0) { throw "WinUI build failed" }
           pyinstaller --noconfirm --clean --windowed --name AutoPostEngine --icon installer/icon.ico --add-data "VERSION;." --collect-all yt_dlp --collect-all selenium main.py
           if ($LASTEXITCODE -ne 0) { throw "Packaging failed" }
+          Rename-Item dist/AutoPostEngine/AutoPostEngine.exe Engine.exe
+          Copy-Item dist/native/* dist/AutoPostEngine/ -Recurse -Force
+          Copy-Item installer/icon.ico dist/AutoPostEngine/app.ico
           New-Item -ItemType Directory -Force -Path dist/AutoPostEngine/bin | Out-Null
           Copy-Item bin/ffmpeg.exe,bin/ffprobe.exe dist/AutoPostEngine/bin/
           Copy-Item icon.png,VERSION,LICENSE dist/AutoPostEngine/
@@ -41,13 +49,13 @@ jobs:
           $test = Start-Process -FilePath "dist/AutoPostEngine-$v-TestSetup.exe" -ArgumentList "/VERYSILENT" -Wait -PassThru
           if ($test.ExitCode -ne 0) { Get-Content dist/test-error.txt -ErrorAction SilentlyContinue; throw "Installer smoke test failed: $($test.ExitCode)" }
           Remove-Item "dist/AutoPostEngine-$v-TestSetup.exe"
-          foreach ($file in @('AutoPostEngine.exe','bin/ffmpeg.exe','bin/ffprobe.exe')) {
+          foreach ($file in @('AutoPostEngine.exe','Engine.exe','bin/ffmpeg.exe','bin/ffprobe.exe')) {
             if ((Get-FileHash "dist/smoke/$file").Hash -ne (Get-FileHash "dist/AutoPostEngine/$file").Hash) { throw "Wrong file: $file" }
           }
           Get-Item "dist/AutoPostEngine-$v-Setup.exe" | ForEach-Object { Write-Host "Setup bytes $($_.Length)" }
           $env:QT_QPA_PLATFORM = "offscreen"
           $process = Start-Process -FilePath "dist/smoke/AutoPostEngine.exe" -ArgumentList "--smoke-test" -PassThru
-          if (!$process.WaitForExit(60000) -or $process.ExitCode -ne 0 -or !(Test-Path dist/smoke/smoke-ok)) { throw "Packaged app could not open all six screens" }
+          if (!$process.WaitForExit(60000) -or $process.ExitCode -ne 0 -or !(Test-Path dist/smoke/smoke-ok)) { throw "Packaged app could not open all seven native screens" }
           git archive --format=zip --prefix=Auto-Post-Engine/ -o "dist/AutoPostEngine-$v-source.zip" HEAD
       - uses: actions/upload-artifact@v4
         with:

@@ -69,3 +69,8 @@ recovery.json
 history_export.txt
 
 browser_profiles/
+
+calendar.db*
+appearance.txt
+native/bin/
+native/obj/

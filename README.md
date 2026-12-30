@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![Version](https://img.shields.io/badge/version-v0.0.9-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-v0.1.0-blue?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64-0078D4?style=for-the-badge&logo=windows11&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 
@@ -15,7 +15,7 @@
 ## Install (recommended)
 
 1. Open the [Releases](../../releases/latest) page.
-2. Download **AutoPostEngine-0.0.9-Setup.exe**.
+2. Download **AutoPostEngine-0.1.0-Setup.exe**.
 3. Run the small online installer. It downloads and verifies the video tools and desktop app. The two progress bars show total progress and the current component.
 4. Start **Auto Post Engine** from the Start Menu or Desktop.
 
@@ -29,7 +29,7 @@ Choose a browser and account slot. Open **YouTube Studio** or **TikTok** and sig
 
 ## Portable version
 
-1. Download **AutoPostEngine-0.0.9-portable-win64.zip** from Releases.
+1. Download **AutoPostEngine-0.1.0-portable-win64.zip** from Releases.
 2. Unzip it to a folder.
 3. Run `AutoPostEngine.exe`.
 

@@ -37,8 +37,16 @@ class HistoryManager:
                 conn.execute("ALTER TABLE posted_videos ADD COLUMN fingerprint TEXT DEFAULT ''")
             conn.execute("CREATE INDEX IF NOT EXISTS media_hash ON posted_videos(fingerprint)")
 
-    def has_content(self, fingerprint):
+    def posted_to(self,url,platform):
         with closing(self._connect()) as conn:
+            return bool(conn.execute("""SELECT 1 FROM posted_videos WHERE url=? AND status='Posted'
+                AND (platform='' OR lower(platform) LIKE ?)""",(url,'%'+platform+'%')).fetchone())
+
+    def has_content(self, fingerprint, platform=None):
+        with closing(self._connect()) as conn:
+            if platform:
+                return bool(conn.execute("""SELECT 1 FROM posted_videos WHERE fingerprint=? AND status='Posted'
+                    AND (platform='' OR lower(platform) LIKE ?)""",(fingerprint,'%'+platform+'%')).fetchone())
             return bool(conn.execute("SELECT 1 FROM posted_videos WHERE fingerprint=?", (fingerprint,)).fetchone())
 
     def add_entry(self, url, title, account, status="Posted", file_path="", platform="", fingerprint=""):

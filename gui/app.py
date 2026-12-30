@@ -825,7 +825,7 @@ class UpdateDialog(QDialog):
             self.status.setText(
                 f"Installing version {version}. The app will restart by itself..."
             )
-            relaunch = sys.executable if updater.is_installed() else None
+            relaunch = os.path.join(app_dir(),"AutoPostEngine.exe") if updater.is_installed() else None
             if updater.launch_installer(path, relaunch):
                 self.later_btn.setEnabled(False)
                 self.action_btn.setEnabled(False)
@@ -2230,7 +2230,9 @@ class MainWindow(Desktop, QMainWindow):
                 if not self.running:
                     break
 
-                if targets and url not in config["repeat"] and self.db.check_exists(url):
+                if targets and url not in config["repeat"] and self.db.check_exists(url) and (
+                        not config.get("calendar_id") or self.db.posted_to(url,platform)):
+
                     self._log(f"Skipping (already posted): {url}", "muted")
                     continue
 
@@ -2287,7 +2289,7 @@ class MainWindow(Desktop, QMainWindow):
                     if not self.running:
                         break
                     fingerprint = digest.hexdigest()
-                    if self.db.has_content(fingerprint):
+                    if self.db.has_content(fingerprint, platform if config.get("calendar_id") else None):
                         self._log("Skipped identical video already in history.")
                         continue
                 video_title = resolve_title(self.downloader.last_title, config["title"])
@@ -2461,15 +2463,13 @@ class MainWindow(Desktop, QMainWindow):
         self._active_feed = None
         if feed:
             self.schedule_card.setEnabled(True)
-            feed["enabled"] = self._batch_summary["ok"] == 1
-            if feed["enabled"]:
-                self._increment_feed(feed)
-            message = "Scheduled job finished." if feed["enabled"] else "Schedule paused. Check Activity before resuming."
-            self.feed_status.setText(message)
-            self._refresh_channels()
-            self._save_config()
+            if "calendar_id" in feed:
+                self.bridge.plan.finish(feed["calendar_id"],self._batch_summary["ok"] == 1)
+            else:
+                self._finish_feed(feed)
         for control in self._locked:
             control.setEnabled(True)
+
         self.add_btn.setEnabled(True)
         self.clear_btn.setEnabled(True)
         self._update_queue_buttons()
@@ -2481,11 +2481,27 @@ class MainWindow(Desktop, QMainWindow):
         self._on_log(text, level)
         self._on_status(text, 100 if summary["ok"] == summary["total"] else -1)
         self._redraw()
-        if self.tray and self.notifications.isChecked():
+        if hasattr(self,"bridge"):
+            self.bridge.complete(summary,text)
+        elif self.tray and self.notifications.isChecked():
             self.tray.showMessage(APP_NAME,text)
 
-    # ------------------------------------------------------------------ exit
+    def _finish_feed(self,feed):
+        feed["enabled"] = self._batch_summary["ok"] == 1
+        if feed["enabled"]:
+            self._increment_feed(feed)
+        message = "Scheduled job finished." if feed["enabled"] else "Schedule paused. Check Activity before resuming."
+        self.feed_status.setText(message)
+        self._refresh_channels()
+        self._save_config()
+
     def closeEvent(self, event):
+        if hasattr(self,"bridge"):
+            if not self._exiting:
+                self.hide()
+                event.ignore()
+                return
+            QApplication.instance().quit()
         if not self._exiting and self.background.isChecked() and self.tray:
             self.hide()
             event.ignore()
@@ -2532,6 +2548,11 @@ def main():
     app.setPalette(palette)
 
     window = MainWindow()
+    if "--bridge" in sys.argv:
+        from gui.bridge import Bridge
+        app.setQuitOnLastWindowClosed(False)
+        Bridge(window,sys.argv[sys.argv.index("--bridge")+1],"--smoke-test" in sys.argv)
+        sys.exit(app.exec())
     if "--smoke-test" in sys.argv and app.platformName()=="offscreen":
         window.show()
         for page in range(window.stack.count()):

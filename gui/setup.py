@@ -162,6 +162,8 @@ class SetupWizard(QDialog):
     def connected(self,name,ok,error):
         if self.cancelled.is_set() or self.session.cancelled:
             ok,error=False,"Sign-in cancelled."
+        if hasattr(self.owner,"bridge") and not self.cancelled.is_set():
+            self.owner.bridge.record(name,self.slot.currentData(),self.browser.currentData(),ok)
         self.session.select_profile(self.owner.profile.currentData())
         self.session.set_browser_preference(self.owner.browser_combo.currentData())
         self.session=None
