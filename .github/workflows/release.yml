@@ -60,6 +60,8 @@ jobs:
             Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-3)} -ErrorAction SilentlyContinue | Where-Object Message -match 'AutoPostEngine|Engine.exe' | Select-Object -First 4 -ExpandProperty Message
             throw "Packaged app could not open all seven native screens"
           }
+          $remove = Start-Process -FilePath "dist/smoke/unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+          if ($remove.ExitCode -ne 0 -or (Test-Path dist/smoke/AutoPostEngine.exe) -or !(Test-Path dist/smoke/calendar.db)) { throw "Uninstall or data retention check failed" }
           git archive --format=zip --prefix=Auto-Post-Engine/ -o "dist/AutoPostEngine-$v-source.zip" HEAD
       - uses: actions/upload-artifact@v4
         with:
