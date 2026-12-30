@@ -25,7 +25,7 @@ No Python. No terminal. FFmpeg is included.
 
 Choose a browser and account slot. Open **YouTube Studio** or **TikTok** and sign in directly on the website. Setup checks the session and closes that browser window. Choose your manual queue destination and YouTube visibility, or keep **Process only**. Setup never publishes a video or changes a channel schedule.
 
-**Skip setup** keeps your current settings. Reopen **Account setup** from the sidebar any time. Sign-ins remain in the local browser profile even if you cancel the wizard.
+**Skip setup** keeps your current settings. Reopen **Account setup** from Dashboard or Settings any time. Sign-ins remain in the local browser profile even if you cancel the wizard.
 
 ## Portable version
 
@@ -35,15 +35,22 @@ Choose a browser and account slot. Open **YouTube Studio** or **TikTok** and sig
 
 In portable mode, settings, history, downloads, and logs stay in the same folder.
 
-## Desktop guide
+## Windows workspace
 
-- **Dashboard** shows queue status, seven days of posting activity, free space, active schedules and the latest completed sources. Counts use the latest record per source in History.
-- **Queue** accepts direct video links supported by yt-dlp and local files, including drag and drop. Preview, prioritise or remove items, save presets and choose one of five independent browser account slots. Sign in separately in each slot. New installations default to processing only.
-- **Channels** supports YouTube channels and Shorts tabs, plus TikTok profiles. Apply include and exclude keywords, length filters, daily source limits and local check windows. Import multiple channels as paused schedules. Run now bypasses automatic time rules.
-- **Schedule** lists upcoming checks. Review mode holds discovered links here until you add them to your queue or dismiss them. Choose the destination and account in Queue before starting.
-- **History** filters by text, date, source, account or platform. Optional content matching skips byte-identical files recorded with that option enabled.
-- **Settings** includes startup, close to tray, notifications, accent colours, bandwidth, free space, retries, cleanup, diagnostics and settings backup. Restore imports schedules paused. Backups contain preferences and URLs, so keep them private.
-- **Shortcuts** include Ctrl+1 for Dashboard, Ctrl+2 for Queue, Ctrl+O for local files, Ctrl+F for History and Ctrl+Q to exit.
+The x64 release runs on Windows 10 version 2004 and later. The main workspace uses WinUI 3 with Windows accent colours, Mica on supported systems and a fallback surface elsewhere. Select **Settings** to follow your system theme or choose light or dark. Advanced editors, sign-in and update prompts use the existing PySide6 interface.
+
+- **Dashboard** shows upcoming posts, channel checks, the last verification of each browser account slot, queue size, posted sources and failed batches. Verification timestamps do not guarantee a session is still signed in.
+- **Queue** accepts local videos and links supported by yt-dlp. Right-click a row to load a thumbnail, prioritise or remove it. Local thumbnails load automatically. Select the destination, visibility and account before starting. New installations default to processing only.
+- **Channels** follows YouTube channels, Shorts tabs and TikTok profiles. New rules here send items to the review inbox. Open **Advanced rules** to enable automatic uploads, filters and source limits.
+- **Calendar** schedules a whole video for YouTube or TikTok. Select a time and an optional random delay, sampled once between zero and the chosen minutes. Drag a pending entry to a new day to keep its time. Daily calendar limits count attempts per destination, independently of manual batches and channel checks. Overdue entries run when capacity is available. Check the destination before re-adding an interrupted post.
+- **History** includes recent batch outcomes. Open Search or export for the full per-source history.
+- **Settings** controls automatic update checks, tray operation, notifications and calendar limits. Keep the app running for schedules. Uninstall preserves videos, browser profiles and local history.
+
+## Platform analytics
+
+Set the user environment variable `APE_YOUTUBE_API_KEY` for the YouTube Data API or `APE_TIKTOK_TOKEN` for an authorised TikTok user token with `video.list` scope. Restart the app and paste published links into Analytics, one per line. Choose **Refresh metrics**. Analytics does not use browser cookies. Do not put tokens in the link box.
+
+One refresh accepts up to 50 YouTube and 20 TikTok videos. The latest successful results are cached locally. Unavailable metrics appear as a dash. Posting-hour comparisons use average lifetime views across at least two videos in each of at least two local publication hours per platform. Video age and audience differences can affect these figures.
 
 ## Video and text tools
 
@@ -72,7 +79,7 @@ Shorts and TikTok links stay whole. Square or vertical clips up to three minutes
 
 ## Updates
 
-Open **Settings > Updates** and click **Check for updates**. The app also checks when it starts. If a new version is ready, click **Download and install**. The installer runs silently and the app starts again. To turn off the startup check, switch off **Check automatically**. Portable copies download the new ZIP to your Downloads folder.
+Open **Settings** and click **Check for updates**. The app also checks when it starts. If a new version is ready, click **Download and install**. The installer runs silently and the app starts again. To turn off the startup check, switch off **Check automatically**. Portable copies download the new ZIP to your Downloads folder.
 
 ## Features
 
@@ -96,13 +103,19 @@ pip install -r requirements.txt
 python main.py
 ```
 
+The Python command starts the standalone advanced editor. To build the native desktop, follow the Windows release workflow with the .NET 8 SDK, Windows SDK and Inno Setup. The workflow bundles the engine, Windows App SDK and .NET runtime.
+
 FFmpeg must be in `bin\` or in `PATH` for development runs.
 The Windows release workflow runs tests, builds the installer and portable files, then publishes them with matching source and checksums. It runs when release notes change on main or by manual dispatch.
 
 ## Project layout
 
 ```
-main.py                    Entry point
+native/                    WinUI 3 workspace
+gui/bridge.py              Desktop worker adapter
+modules/planner.py         Calendar and daily limits
+modules/insights.py        Authorised API metrics
+main.py                    Video worker entry point
 gui/app.py                 PySide6 UI
 modules/downloader.py      Supported URL downloads (yt-dlp)
 modules/processor.py       FFmpeg splitting and 9:16 fit

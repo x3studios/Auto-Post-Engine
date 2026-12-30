@@ -55,7 +55,11 @@ jobs:
           Get-Item "dist/AutoPostEngine-$v-Setup.exe" | ForEach-Object { Write-Host "Setup bytes $($_.Length)" }
           $env:QT_QPA_PLATFORM = "offscreen"
           $process = Start-Process -FilePath "dist/smoke/AutoPostEngine.exe" -ArgumentList "--smoke-test" -PassThru
-          if (!$process.WaitForExit(60000) -or $process.ExitCode -ne 0 -or !(Test-Path dist/smoke/smoke-ok)) { throw "Packaged app could not open all seven native screens" }
+          if (!$process.WaitForExit(60000) -or $process.ExitCode -ne 0 -or !(Test-Path dist/smoke/smoke-ok)) {
+            Get-Content dist/smoke/native-error.txt -ErrorAction SilentlyContinue
+            Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-3)} -ErrorAction SilentlyContinue | Where-Object Message -match 'AutoPostEngine|Engine.exe' | Select-Object -First 4 -ExpandProperty Message
+            throw "Packaged app could not open all seven native screens"
+          }
           git archive --format=zip --prefix=Auto-Post-Engine/ -o "dist/AutoPostEngine-$v-source.zip" HEAD
       - uses: actions/upload-artifact@v4
         with:

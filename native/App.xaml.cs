@@ -19,12 +19,23 @@ public partial class App : Application
 {
     Window window;
     Mutex singleton;
-    public App() { InitializeComponent(); }
+    public App() {
+        UnhandledException+=(_,e)=>{
+            if(Environment.GetCommandLineArgs().Contains("--smoke-test"))
+                File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"native-error.txt"),e.Exception.ToString());
+        };
+        InitializeComponent();
+    }
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         singleton=new Mutex(true,@"Local\x3studios.AutoPostEngine",out bool first);
         if (!first) { File.WriteAllText(Shell.Wake,""); Exit(); return; }
-        window=new Shell();
+        try{ window=new Shell(); }
+        catch(Exception error){
+            if(Environment.GetCommandLineArgs().Contains("--smoke-test"))
+                File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"native-error.txt"),error.ToString());
+            throw;
+        }
     }
 }
 

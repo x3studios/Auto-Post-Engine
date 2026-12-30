@@ -29,7 +29,7 @@ internal sealed partial class Shell
     static StackPanel Row(params UIElement[] items){
         var row=Column(items);row.Orientation=Orientation.Horizontal;return row;
     }
-    static Grid Split(params UIElement[] items){
+    static Grid Split(params FrameworkElement[] items){
         var grid=new Grid{ColumnSpacing=12};
         foreach(var item in items){
             Grid.SetColumn(item,grid.ColumnDefinitions.Count);
@@ -131,7 +131,7 @@ internal sealed partial class Shell
     void Channels(StackPanel panel){
         var link=new TextBox{PlaceholderText="YouTube channel, Shorts tab or TikTok profile"};
         var mode=Pick("Choose video","Newest","Newest","Random");
-        var interval=Pick("Check every (hours)","24","1","3","6","12","24","48");
+        var interval=Pick("Check every (hours)","24","1","3","6","12","24","168");
         var target=Pick("Destination","YouTube","YouTube","TikTok");
         panel.Children.Add(Tile(Column(Text("Follow a channel",18,true),link,Split(mode,interval,target),
             Text("New videos go to the review inbox. Use advanced rules for automatic uploads.",13),
