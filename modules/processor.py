@@ -1,3 +1,4 @@
+import uuid
 import os
 import math
 import subprocess
@@ -103,11 +104,6 @@ class VideoProcessor:
         last_report = 0
         error_lines = []
 
-        # Colors (HTML)
-        C_WHITE = "#FFFFFF"
-        C_DIM = "#888888"
-        C_ACCENT = "#0078D4"
-
         while True:
             # Check if user cancelled
             if self.cancelled:
@@ -151,13 +147,7 @@ class VideoProcessor:
                     else:
                         eta = 0
 
-                    msg = (
-                        f"<span style='color:{C_WHITE}'>Part {part_num}</span> "
-                        f"<span style='color:{C_DIM}'>|</span> "
-                        f"<span style='color:{C_ACCENT}'>{pct}%</span> "
-                        f"<span style='color:{C_DIM}'>|</span> "
-                        f"<span style='color:{C_DIM}'>ETA: {eta}s left</span>"
-                    )
+                    msg = f"Part {part_num}/{total_parts} | {pct}% | ETA: {eta}s"
                     report(None, msg)
                     last_report = now
 
@@ -197,11 +187,6 @@ class VideoProcessor:
             if progress_callback:
                 progress_callback(pct, msg)
 
-        # Colors (HTML)
-        C_WHITE = "#FFFFFF"
-        C_DIM = "#888888"
-        C_GREEN = "#107C10"
-
         try:
             report(0, "Scanning video...")
 
@@ -225,6 +210,7 @@ class VideoProcessor:
             base_name = os.path.splitext(os.path.basename(input_path))[0]
             base_name = "".join(c for c in base_name if c.isalnum() or c in " _-").strip()[:30] or "video"
 
+            run_id = uuid.uuid4().hex[:12]
             report(5, f"Source: {int(duration)}s | Parts: {num_segments} {'(1.25x Speed)' if speed_up else ''}")
 
             vf, af = self._build_filters(crop_vertical, speed_up)
@@ -240,19 +226,11 @@ class VideoProcessor:
                     break
 
                 current_len_src = min(chunk_len_src, duration - start_time_src)
-                if current_len_src < 1.0:
-                    continue
 
                 current_part_len = current_len_src / self.SPEED_FACTOR if speed_up else current_len_src
 
-                output_filename = f"{base_name}_part{i+1}.mp4"
+                output_filename = f"{base_name}_{run_id}_part{i+1}.mp4"
                 output_path = os.path.join(self.output_dir, output_filename)
-
-                # Smart Skip: Check if valid file exists
-                if os.path.exists(output_path) and os.path.getsize(output_path) > 1024:
-                    report(None, f"Part {i+1} Exists - Skipping Render")
-                    output_files.append(output_path)
-                    continue
 
                 part_start = time.time()
                 report(None, f"Part {i+1} Starting...")
@@ -290,15 +268,7 @@ class VideoProcessor:
 
                 if success and os.path.exists(output_path) and os.path.getsize(output_path) > 1024:
                     part_times.append(dt)
-                    msg = (
-                        f"<span style='color:{C_WHITE}'>Part {i+1} Complete</span> "
-                        f"<span style='color:{C_DIM}'>|</span> "
-                        f"<span style='color:{C_GREEN}'>100%</span> "
-                        f"<span style='color:{C_DIM}'>|</span> "
-                        f"<span style='color:{C_WHITE}'>{dt:.1f}s</span> "
-                        f"<span style='color:{C_DIM}'>|</span> "
-                        f"<span style='color:{C_DIM}'>Length: {current_part_len:.1f}s</span>"
-                    )
+                    msg = f"Part {i+1}/{num_segments} complete | {dt:.1f}s | Length: {current_part_len:.1f}s"
                     report(None, msg)
                     output_files.append(output_path)
                 else:
@@ -308,7 +278,9 @@ class VideoProcessor:
                             os.remove(output_path)
                     except Exception:
                         pass
-                    report(None, f"Part {i+1} Failed" + (f": {self.last_error}" if self.last_error else ""))
+                    self.last_error = self.last_error or f"Part {i+1} failed"
+                    report(0, self.last_error)
+                    return []
 
                 # Update Overall Bar
                 overall_pct = int(10 + ((i + 1) / num_segments) * 90)
@@ -331,4 +303,4 @@ class VideoProcessor:
         except Exception as e:
             self.last_error = str(e)
             report(0, f"Error: {e}")
-            return output_files
+            return []

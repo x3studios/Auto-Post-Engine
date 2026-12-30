@@ -65,7 +65,7 @@ class HistoryManager:
                 f.write("-" * 120 + "\n")
                 for r in rows:
                     # r: url, title, date, account, status, file_path
-                    title = (r[1] or "")[:38]
+                    title = (r[1] or "")
                     f.write(f"{(r[2] or ''):<22} | {(r[3] or ''):<15} | {(r[4] or ''):<10} | {title:<40} | {r[0]}\n")
             return True
         except Exception as e:

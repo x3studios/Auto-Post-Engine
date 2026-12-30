@@ -5,7 +5,7 @@
 ![Auto Post Engine](https://img.shields.io/badge/Windows%2011-Native%20UI-0078D4?style=for-the-badge&logo=windows11&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![PySide6](https://img.shields.io/badge/PySide6-Qt6-41CD52?style=for-the-badge&logo=qt&logoColor=white)
-![Version](https://img.shields.io/badge/version-v0.0.1-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-v0.0.7-blue?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 
 **Automated video content pipeline for TikTok with authentic Windows 11 WinUI 3 design**
@@ -19,7 +19,7 @@
 - 🎨 **Native Windows 11 UI** - Authentic WinUI 3 design with Mica backdrop
 - 🎬 **YouTube Integration** - Download videos directly from YouTube URLs
 - ✂️ **Smart Segmentation** - Automatically split videos into TikTok-ready parts
-- 📱 **9:16 Crop** - Intelligent vertical cropping for mobile platforms
+- 📱 **9:16 Fit** - Padded vertical video for mobile platforms
 - 🚀 **Batch Processing** - Queue multiple videos for automated processing
 - 📤 **Auto Upload** - Seamless TikTok upload with Selenium automation
 - ⏸️ **Pause/Resume** - Full control over the automation pipeline
@@ -50,7 +50,7 @@ Auto Post Engine features a complete Windows 11 native experience:
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/yourusername/Auto-Post-Engine.git
+   git clone https://github.com/x3studios/Auto-Post-Engine.git
    cd Auto-Post-Engine
    ```
 
@@ -88,7 +88,7 @@ selenium         # Browser automation (uses built-in Selenium Manager)
 1. **Add URLs** - Paste YouTube video or channel URLs into the queue
 2. **Configure Settings**
    - Set part duration (30-300 seconds)
-   - Enable/disable 9:16 crop
+   - Enable/disable 9:16 fit
    - Configure upload throttling
 3. **Enter Credentials** - Add your TikTok login details
 4. **Start Batch** - Click "Start Batch" to begin automation
@@ -99,8 +99,8 @@ selenium         # Browser automation (uses built-in Selenium Manager)
 |---------|-------------|---------|
 | Part Duration | Length of each video segment | 60s |
 | Job Gap | Delay between uploads | 0 min |
-| Fit 9:16 | Crop videos for vertical format | On |
-| 1.25x Speed | Speed up to evade copyright | Off |
+| Fit 9:16 | Fit videos vertically with padding | On |
+| 1.25x Speed | Shorten playback time | Off |
 | Auto-Delete | Remove source files after upload | Off |
 
 ### First-Time TikTok Login
@@ -154,7 +154,11 @@ The application uses custom Windows 11 WinUI 3 components:
 
 ## ⚙️ Configuration
 
-Settings are automatically saved to `config.json`:
+Leave Title blank to use each source title or use a template like `Highlights · {title}`. A fixed override applies to the current batch only. The example shows sample part numbers. Actual captions use the rendered part count and include each added hashtag once.
+
+The app verifies the caption before clicking Post. If confirmation times out, check TikTok before retrying to avoid duplicate posts. Auto-delete requires confirmation.
+
+Passwords stay in memory. Templates and other preferences are saved to `config.json`.
 
 ```json
 {
@@ -164,7 +168,6 @@ Settings are automatically saved to `config.json`:
     "crop": true,
     "speed": false,
     "user": "your@email.com",
-    "pwd": "********",
     "upload": true,
     "autodel": false,
     "throttle": "0"

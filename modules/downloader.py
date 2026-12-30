@@ -1,3 +1,4 @@
+import uuid
 import yt_dlp
 import os
 import time
@@ -10,7 +11,7 @@ class VideoDownloader:
         self.last_title = None
 
     def download_video(self, url, progress_callback=None):
-        """Download video and return (filepath, title) or (None, error_message)"""
+        """Return a local path or None. Metadata belongs to this request only."""
         self.last_error = None
         self.last_title = None
 
@@ -41,7 +42,7 @@ class VideoDownloader:
         os.makedirs(temp_dir, exist_ok=True)
 
         ydl_opts = {
-            'outtmpl': os.path.join(temp_dir, '%(title).150B.%(ext)s'),
+            'outtmpl': os.path.join(temp_dir, f'%(title).80B-{uuid.uuid4().hex[:12]}.%(ext)s'),
             'format': 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best',
             'merge_output_format': 'mp4',
             'noplaylist': True,
@@ -56,7 +57,7 @@ class VideoDownloader:
                 'preferedformat': 'mp4',
             }],
         }
-        if os.path.isdir(ffmpeg_path):
+        if os.path.isfile(os.path.join(ffmpeg_path, "ffmpeg.exe" if os.name == "nt" else "ffmpeg")):
             ydl_opts['ffmpeg_location'] = ffmpeg_path
 
         try:
@@ -75,16 +76,6 @@ class VideoDownloader:
                         if os.path.exists(base + ext):
                             filename = base + ext
                             break
-
-                if not os.path.exists(filename):
-                    # Look inside temp dir for the produced file
-                    matches = [
-                        os.path.join(temp_dir, f)
-                        for f in os.listdir(temp_dir)
-                        if os.path.splitext(f)[0] == os.path.splitext(os.path.basename(filename))[0]
-                    ]
-                    if matches:
-                        filename = matches[0]
 
                 # Move from temp to main output_dir
                 if not os.path.exists(filename):

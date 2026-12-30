@@ -1,9 +1,10 @@
 """
-Auto Post Engine - v0.0.1 Windows 11 Native UI
+Auto Post Engine - Windows 11 Native UI
 Complete WinUI 3 implementation with Mica backdrop, Fluent Design System,
 and authentic Windows 11 animations and styling.
 """
 
+from html import escape
 import sys
 import os
 import threading
@@ -34,7 +35,7 @@ try:
 except ImportError:
     MICA_AVAILABLE = False
 
-APP_VERSION = "0.0.1"
+APP_VERSION = "0.0.7"
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 CONFIG_PATH = os.path.join(ROOT_DIR, "config.json")
 
@@ -42,6 +43,7 @@ sys.path.append(ROOT_DIR)
 from modules.downloader import VideoDownloader
 from modules.processor import VideoProcessor
 from modules.uploader import TikTokUploader
+from modules.metadata import resolve_title, make_caption
 from modules.database import HistoryManager
 from modules.state_manager import StateManager
 
@@ -81,16 +83,6 @@ def wipe_temp():
     temp_dl = os.path.join(ROOT_DIR, 'downloads', 'temp')
     if os.path.isdir(temp_dl):
         _safe_remove_old(glob.glob(os.path.join(temp_dl, "*")), cutoff)
-
-    main_dl = os.path.join(ROOT_DIR, 'downloads')
-    _safe_remove_old(glob.glob(os.path.join(main_dl, "*.mp4")), cutoff)
-
-    sys_temp = os.environ.get('TEMP') or os.environ.get('TMP')
-    if sys_temp:
-        candidates = []
-        for pattern in ["ffmpeg-*", "tmp*.mp4", "tmp*.mp3"]:
-            candidates.extend(glob.glob(os.path.join(sys_temp, pattern)))
-        _safe_remove_old(candidates, cutoff)
 
 
 try:
@@ -861,6 +853,11 @@ class Win11Flyout(QFrame):
     def show_at(self, pos, width):
         self.setFixedWidth(max(width, 120))
         self.adjustSize()
+        screen = QApplication.screenAt(pos) or QApplication.primaryScreen()
+        bounds = screen.availableGeometry()
+        pos.setX(max(bounds.left(), min(pos.x(), bounds.right() - self.width())))
+        if pos.y() + self.height() > bounds.bottom():
+            pos.setY(max(bounds.top(), pos.y() - self.height() - WinUI.CONTROL_HEIGHT - 8))
         self.move(pos)
         self.show()
         
@@ -978,7 +975,7 @@ class Win11NavIndicator(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFixedWidth(WinUI.NAV_INDICATOR_WIDTH)
-        self.setFixedHeight(WinUI.NAV_INDICATOR_HEIGHT)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
         
         self._target_y = 0
         
@@ -988,13 +985,14 @@ class Win11NavIndicator(QWidget):
         self._pos_anim.setEasingCurve(QEasingCurve.OutCubic)
     
     def move_to(self, y, animate=True):
+        self._pos_anim.stop()
+        self._pos_anim.setKeyValues([])
         self._target_y = y
         
         if animate:
             start_rect = self.geometry()
             end_rect = QRect(0, y, WinUI.NAV_INDICATOR_WIDTH, WinUI.NAV_INDICATOR_HEIGHT)
             
-            self._pos_anim.stop()
             self._pos_anim.setStartValue(start_rect)
             
             # Stretch effect during animation
@@ -1064,6 +1062,7 @@ class Win11SettingsRow(QWidget):
         
         if description:
             desc_widget = QLabel(description)
+            desc_widget.setWordWrap(True)
             desc_widget.setObjectName("captionDim")
             text_col.addWidget(desc_widget)
         
@@ -1079,18 +1078,18 @@ class Win11HeroCard(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFixedHeight(100)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setObjectName("hero")
         
         # Accent-tinted background with gradient overlay
         self.setStyleSheet(f"""
-            QFrame {{
+            QFrame#hero {{
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1, 
                     stop:0 rgba(0, 120, 212, 0.15), 
                     stop:1 rgba(0, 120, 212, 0.05));
                 border: 1px solid {WinUI.STROKE_CONTROL_DEFAULT};
                 border-radius: {WinUI.CARD_CORNER_RADIUS}px;
             }}
-            QFrame:hover {{
+            QFrame#hero:hover {{
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1, 
                     stop:0 rgba(0, 120, 212, 0.2), 
                     stop:1 rgba(0, 120, 212, 0.08));
@@ -1120,6 +1119,8 @@ class Win11HeroCard(QFrame):
         info_layout.setSpacing(4)
         
         self._title = QLabel("Auto Post Engine")
+        self._title.setTextFormat(Qt.PlainText)
+        self._title.setMinimumWidth(1)
         self._title.setStyleSheet(f"color: {WinUI.TEXT_PRIMARY}; font-size: 16px; font-weight: 600; background: transparent;")
         info_layout.addWidget(self._title)
         
@@ -1138,6 +1139,12 @@ class Win11HeroCard(QFrame):
         chevron.setStyleSheet(f"color: {WinUI.TEXT_TERTIARY}; font-family: 'Segoe Fluent Icons'; font-size: 12px; background: transparent;")
         layout.addWidget(chevron)
     
+    clicked = Signal()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self.rect().contains(event.pos()):
+            self.clicked.emit()
+
     def setStatus(self, text, color=None):
         self._status.setText(text)
         if color:
@@ -1165,7 +1172,7 @@ class MainWindow(QMainWindow):
         except:
             pass
         
-        self.setWindowTitle("Auto Post Engine")
+        self.setWindowTitle(f"Auto Post Engine v{APP_VERSION}")
         self.setMinimumSize(1000, 700)
         self.resize(1150, 800)
         
@@ -1200,6 +1207,7 @@ class MainWindow(QMainWindow):
         self.running = False
         self.paused = False
         self._worker = None
+        self._updating_line = False
 
         # Connect signals
         self.log_signal.connect(self._log_handler, Qt.QueuedConnection)
@@ -1249,6 +1257,9 @@ class MainWindow(QMainWindow):
         search_box = QLineEdit()
         search_box.setPlaceholderText(f"  {FluentIcons.SEARCH}  Search")
         search_box.setFixedHeight(36)
+        search_box.setPlaceholderText("Find a page")
+        search_box.setClearButtonEnabled(True)
+        search_box.returnPressed.connect(lambda: self._find_page(search_box))
         nav_layout.addWidget(search_box)
         
         nav_layout.addSpacing(12)
@@ -1303,6 +1314,13 @@ class MainWindow(QMainWindow):
         # Opacity effect for transitions
         self.content_opacity = QGraphicsOpacityEffect(self.content_stack)
         self.content_stack.setGraphicsEffect(self.content_opacity)
+        self._fade = QPropertyAnimation(self.content_opacity, b"opacity", self)
+        self._fade.setDuration(WinUI.ANIM_NORMAL)
+        self._fade.setEasingCurve(QEasingCurve.OutCubic)
+        self._slide = QPropertyAnimation(self)
+        self._slide.setPropertyName(b"pos")
+        self._slide.setDuration(WinUI.ANIM_SLOW)
+        self._slide.setEasingCurve(QEasingCurve.OutCubic)
         
         # Page 0: Home
         self.page_home = QWidget()
@@ -1321,52 +1339,46 @@ class MainWindow(QMainWindow):
         
         root_layout.addWidget(self.content_stack, 1)
     
-    def _navigate(self, index, animate=True):
-        if (self.content_stack.currentIndex() == index
-                and self.content_opacity.opacity() > 0.9
-                and self.nav_indicator.isVisible()):
-            return
-        
-        def finish_navigation():
-            self.content_stack.setCurrentIndex(index)
+    def _find_page(self, field):
+        query = field.text().strip().casefold()
+        for index, button in enumerate((self.nav_home, self.nav_history, self.nav_settings)):
+            if query and query in button._text.casefold():
+                self._navigate(index)
+                field.clear()
+                return
+        field.selectAll()
 
-            if index == 1:
-                self._refresh_history()
-            
-            # Update nav button states
-            self.nav_home.setSelected(index == 0)
-            self.nav_history.setSelected(index == 1)
-            self.nav_settings.setSelected(index == 2)
-            
-            # Move indicator
-            target_btn = [self.nav_home, self.nav_history, self.nav_settings][index]
-            self.nav_indicator.show()
-            indicator_y = target_btn.y() + (target_btn.height() - WinUI.NAV_INDICATOR_HEIGHT) // 2
-            self.nav_indicator.move_to(indicator_y, animate)
-            
-            if animate:
-                # Fade in
-                self._fade_in = QPropertyAnimation(self.content_opacity, b"opacity", self)
-                self._fade_in.setDuration(WinUI.ANIM_NORMAL)
-                self._fade_in.setStartValue(0.0)
-                self._fade_in.setEndValue(1.0)
-                self._fade_in.setEasingCurve(QEasingCurve.OutCubic)
-                self._fade_in.start()
-            else:
-                self.content_opacity.setOpacity(1.0)
-        
-        if animate:
-            # Fade out
-            self._fade_out = QPropertyAnimation(self.content_opacity, b"opacity", self)
-            self._fade_out.setDuration(WinUI.ANIM_FAST)
-            self._fade_out.setStartValue(self.content_opacity.opacity())
-            self._fade_out.setEndValue(0.0)
-            self._fade_out.setEasingCurve(QEasingCurve.InCubic)
-            self._fade_out.finished.connect(finish_navigation)
-            self._fade_out.start()
-        else:
-            finish_navigation()
-    
+    def _navigate(self, index, animate=True):
+        buttons = (self.nav_home, self.nav_history, self.nav_settings)
+        previous = self.content_stack.currentIndex()
+        if animate and previous == index:
+            buttons[index].setSelected(True)
+            return
+
+        self._fade.stop()
+        self._slide.stop()
+        self.content_stack.currentWidget().move(0, 0)
+        self.content_stack.setCurrentIndex(index)
+        if index == 1:
+            self._refresh_history()
+        for i, button in enumerate(buttons):
+            button.setSelected(i == index)
+        target = buttons[index]
+        self.nav_indicator.show()
+        self.nav_indicator.raise_()
+        self.nav_indicator.move_to(target.y() + (target.height() - WinUI.NAV_INDICATOR_HEIGHT) // 2, animate)
+        if not animate:
+            self.content_opacity.setOpacity(1.0)
+            return
+
+        self._slide.setTargetObject(self.content_stack.currentWidget())
+        self._slide.setStartValue(QPoint(0, 14 if index > previous else -14))
+        self._slide.setEndValue(QPoint(0, 0))
+        self._fade.setStartValue(0.55)
+        self._fade.setEndValue(1.0)
+        self._slide.start()
+        self._fade.start()
+
     def _build_home_page(self, parent):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -1387,6 +1399,9 @@ class MainWindow(QMainWindow):
         
         # Hero card
         self.hero_card = Win11HeroCard()
+        self.hero_card.setCursor(Qt.PointingHandCursor)
+        self.hero_card.setToolTip("Open settings")
+        self.hero_card.clicked.connect(lambda: self._navigate(2))
         layout.addWidget(self.hero_card)
         
         # Two column layout
@@ -1410,6 +1425,7 @@ class MainWindow(QMainWindow):
         
         add_btn = Win11Button("Add", accent=True)
         add_btn.clicked.connect(self._add_to_queue)
+        self.url_input.returnPressed.connect(self._add_to_queue)
         url_row.addWidget(add_btn)
         
         queue_card.addLayout(url_row)
@@ -1442,11 +1458,11 @@ class MainWindow(QMainWindow):
         
         # Crop toggle
         self.crop_toggle = Win11Toggle(True)
-        proc_card.addWidget(Win11SettingsRow("Fit 9:16", "Crop for TikTok vertical", self.crop_toggle))
+        proc_card.addWidget(Win11SettingsRow("Fit 9:16", "Fit with padding", self.crop_toggle))
         
         # Speed toggle
         self.speed_toggle = Win11Toggle(False)
-        proc_card.addWidget(Win11SettingsRow("1.25x Speed", "Helps evade copyright", self.speed_toggle))
+        proc_card.addWidget(Win11SettingsRow("1.25x Speed", "Shorten playback time", self.speed_toggle))
         
         left_col.addWidget(proc_card)
         
@@ -1482,7 +1498,7 @@ class MainWindow(QMainWindow):
         self.stop_btn.clicked.connect(self._stop)
         action_row.addWidget(self.stop_btn, 1)
         
-        left_col.addLayout(action_row)
+        left_col.addStretch()
         
         columns.addLayout(left_col, 1)
         
@@ -1510,13 +1526,24 @@ class MainWindow(QMainWindow):
         meta_card = Win11Card("Metadata")
         
         self.title_input = QLineEdit()
-        self.title_input.setPlaceholderText("Optional title override")
+        self.title_input.setPlaceholderText("{title}")
         meta_card.addWidget(Win11SettingsRow("Title", None, self.title_input))
         
         self.tags_input = QLineEdit()
         self.tags_input.setText("#fyp #viral")
         meta_card.addWidget(Win11SettingsRow("Hashtags", None, self.tags_input))
         
+        self.preview = QLabel()
+        self.preview.setObjectName("captionDim")
+        self.preview.setTextFormat(Qt.PlainText)
+        self.preview.setWordWrap(True)
+        self.preview.setMaximumHeight(64)
+        self.preview.setMinimumWidth(1)
+        meta_card.addWidget(self.preview)
+        self.title_input.textChanged.connect(self._preview_caption)
+        self.tags_input.textChanged.connect(self._preview_caption)
+        self._preview_caption()
+
         # Auto-delete toggle
         self.autodel_toggle = Win11Toggle(False)
         meta_card.addWidget(Win11SettingsRow("Auto-Delete", "Remove source after upload", self.autodel_toggle))
@@ -1532,6 +1559,7 @@ class MainWindow(QMainWindow):
         log_card.addWidget(self.log_output)
         
         right_col.addWidget(log_card)
+        self.batch_controls = (queue_card, proc_card, account_card, meta_card)
         
         columns.addLayout(right_col, 1)
         
@@ -1543,6 +1571,8 @@ class MainWindow(QMainWindow):
         page_layout = QVBoxLayout(parent)
         page_layout.setContentsMargins(0, 0, 0, 0)
         page_layout.addWidget(scroll)
+        action_row.setContentsMargins(32, 4, 32, 16)
+        page_layout.addLayout(action_row)
     
     def _build_history_page(self, parent):
         parent.setStyleSheet("background: transparent;")
@@ -1622,7 +1652,7 @@ class MainWindow(QMainWindow):
         advanced_card = Win11Card("Advanced")
         
         # Browser preference
-        self.browser_combo = Win11ComboBox(["Chrome", "Brave", "Edge"])
+        self.browser_combo = Win11ComboBox(["Auto", "Chrome", "Brave", "Edge"])
         self.browser_combo.changed.connect(self._on_browser_changed)
         advanced_card.addWidget(Win11SettingsRow("Browser", "For TikTok automation", self.browser_combo))
         
@@ -1640,18 +1670,30 @@ class MainWindow(QMainWindow):
     # LOGIC HANDLERS
     # ══════════════════════════════════════════════════════════════════════════
     
+    def _preview_caption(self):
+        title = resolve_title("Source title", self.title_input.text())
+        sample = make_caption(title, 1, 3, self.tags_input.text())
+        self.preview.setToolTip(sample)
+        self.preview.setText(f"Example · {sample[:90]}" + ("…" if len(sample) > 90 else ""))
+
     def _add_to_queue(self):
         url = self.url_input.text().strip()
         if url:
-            if self.db.check_exists(url):
+            if self.queue_list.findItems(url, Qt.MatchExactly):
+                self.url_input.selectAll()
+                self.log_signal.emit({'m': "Already in the queue."})
+                return
+            repeat = self.db.check_exists(url)
+            if repeat:
                 reply = QMessageBox.question(
                     self, "Duplicate Detected",
                     "This URL exists in history. Add anyway?",
                     QMessageBox.Yes | QMessageBox.No
                 )
-                if reply == QMessageBox.No:
+                if reply != QMessageBox.Yes:
                     return
             self.queue_list.addItem(url)
+            self.queue_list.item(self.queue_list.count() - 1).setData(Qt.UserRole, repeat)
             self.url_input.clear()
     
     def _refresh_history(self):
@@ -1660,7 +1702,7 @@ class MainWindow(QMainWindow):
         txt += "─" * 90 + "\n"
         for r in rows:
             txt += f"{r[2]:<20} | {r[4]:<10} | {r[1]}\n"
-        self.history_output.setText(txt)
+        self.history_output.setPlainText(txt)
     
     def _export_history(self):
         export_path = os.path.join(ROOT_DIR, "history_export.txt")
@@ -1675,12 +1717,12 @@ class MainWindow(QMainWindow):
         update = data.get('u', False)
         msg = data['m']
         
-        html = f'<span style="color:{color}">› {msg}</span>'
+        html = f'<span style="color:{color}">› {escape(msg)}</span>'
         
         scrollbar = self.log_output.verticalScrollBar()
         at_bottom = scrollbar.value() >= scrollbar.maximum() - 10
 
-        if update and not self.log_output.document().isEmpty():
+        if update and self._updating_line and not self.log_output.document().isEmpty():
             cursor = self.log_output.textCursor()
             cursor.movePosition(QTextCursor.End)
             cursor.movePosition(QTextCursor.StartOfBlock, QTextCursor.KeepAnchor)
@@ -1689,14 +1731,20 @@ class MainWindow(QMainWindow):
         else:
             self.log_output.append(html)
 
+        self._updating_line = update
         if at_bottom:
             scrollbar.setValue(scrollbar.maximum())
     
     def _status_handler(self, data):
         self.status_label.setText(data['m'])
         self.hero_card.setStatus(data['m'])
+        if 'title' in data:
+            label = self.hero_card._title
+            label.setToolTip(data['title'])
+            label.setText(label.fontMetrics().elidedText(data['title'], Qt.ElideRight, label.width()))
     
     def _on_browser_changed(self, value):
+        self.uploader.close()
         self.uploader.set_browser_preference(value.strip().lower())
         self._save_config()
 
@@ -1709,7 +1757,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.Yes | QMessageBox.No
             )
             if reply == QMessageBox.Yes:
-                for url in state['queue']:
+                for url in state['queue'][state.get('current_index', 0):]:
                     self.queue_list.addItem(url)
                 self.log_signal.emit({'m': "Session restored.", 'c': WinUI.ACCENT_DEFAULT, 'u': False})
             else:
@@ -1744,13 +1792,15 @@ class MainWindow(QMainWindow):
             'upload': self.upload_toggle.isChecked(),
             'del': self.autodel_toggle.isChecked(),
             'throttle': int(self.throttle_combo.currentText()),
+            'repeat': {queue[i] for i in range(len(queue)) if self.queue_list.item(i).data(Qt.UserRole)},
             'queue': queue
         }
         
         self._save_config()
         
-        if config['user']:
-            self.uploader.set_credentials(config['user'], config['pwd'])
+        for widget in (*self.batch_controls, self.browser_combo):
+            widget.setEnabled(False)
+        self.uploader.set_credentials(config['user'], config['pwd'])
 
         self._worker = threading.Thread(target=self._batch_work, args=(config,), daemon=True)
         self._worker.start()
@@ -1773,6 +1823,7 @@ class MainWindow(QMainWindow):
     
     def _batch_work(self, config):
         queue = config['queue']
+        completed = 0
         
         for i, url in enumerate(queue):
             if not self.running:
@@ -1785,7 +1836,7 @@ class MainWindow(QMainWindow):
             if not self.running:
                 break
             
-            if self.db.check_exists(url):
+            if url not in config["repeat"] and self.db.check_exists(url):
                 self.log_signal.emit({'m': f"Skipping duplicate: {url}", 'c': WinUI.CRITICAL, 'u': False})
                 continue
             
@@ -1794,12 +1845,12 @@ class MainWindow(QMainWindow):
             
             try:
                 # Download
-                self.status_signal.emit({'m': f"{FluentIcons.DOWNLOAD} Downloading..."})
+                self.status_signal.emit({'m': f"{FluentIcons.DOWNLOAD} Downloading...", "title": f"Video {i + 1} of {len(queue)}"})
                 
                 def progress_callback(pct, msg):
-                    if not self.running:
+                    if not self.running or not msg:
                         return
-                    self.log_signal.emit({'m': msg, 'c': WinUI.TEXT_TERTIARY, 'u': '%' in msg or 'Part' in msg})
+                    self.log_signal.emit({'m': msg, 'c': WinUI.TEXT_TERTIARY, 'u': '%' in msg and 'ETA' in msg})
                 
                 filepath = self.downloader.download_video(url, progress_callback=progress_callback)
                 if not filepath:
@@ -1820,8 +1871,10 @@ class MainWindow(QMainWindow):
                 if not self.running:
                     break
                 
+                video_title = resolve_title(self.downloader.last_title, config['title'])
+                self.log_signal.emit({'m': f"Title: {video_title}"})
                 # Process
-                self.status_signal.emit({'m': f"{FluentIcons.VIDEO} Processing..."})
+                self.status_signal.emit({'m': f"{FluentIcons.VIDEO} Processing...", "title": video_title})
                 parts = self.processor.segment_video(filepath, config['dur'], config['crop'], config['speed'], progress_callback=progress_callback)
                 if not parts:
                     if self.running:
@@ -1838,7 +1891,6 @@ class MainWindow(QMainWindow):
                 # Upload
                 all_uploaded = True
                 if config['upload']:
-                    video_title = config['title'] or self.downloader.last_title or "Untitled"
                     failed_parts = 0
 
                     for j, part in enumerate(parts):
@@ -1852,7 +1904,7 @@ class MainWindow(QMainWindow):
                             break
 
                         part_info = f"Part {j+1}/{len(parts)}"
-                        caption = f"{video_title} ({part_info}) {config['tags']}"
+                        caption = make_caption(video_title, j + 1, len(parts), config['tags'])
 
                         def upload_callback(pct, m, part_info=part_info):
                             progress_callback(pct, f"[{part_info}] {m}")
@@ -1862,7 +1914,7 @@ class MainWindow(QMainWindow):
                         # Keep the UI status in sync with upload progress
                         self.status_signal.emit({'m': f"{FluentIcons.CLOUD_UPLOAD} Uploading {part_info}"})
 
-                        if self.uploader.upload_video(part, caption, config['tags'], progress_callback=upload_callback):
+                        if self.uploader.upload_video(part, caption, progress_callback=upload_callback):
                             self.log_signal.emit({'m': f"Uploaded {part_info}", 'c': WinUI.SUCCESS, 'u': False})
                             if config['del']:
                                 try:
@@ -1880,9 +1932,13 @@ class MainWindow(QMainWindow):
 
                 if self.running and all_uploaded:
                     status = "Posted" if config['upload'] else "Processed"
-                    self.db.add_entry(url, self.downloader.last_title, config['user'], status=status)
+                    if not self.db.add_entry(url, video_title, config['user'], status=status):
+                        self.log_signal.emit({'m': "History save failed.", 'c': WinUI.CRITICAL})
+                        continue
+                    completed += 1
+                    self.state.save_state(queue, i + 1)
 
-                if self.running and config['del'] and os.path.exists(filepath):
+                if self.running and all_uploaded and config['upload'] and config['del'] and os.path.exists(filepath):
                     try:
                         os.remove(filepath)
                     except OSError:
@@ -1911,12 +1967,21 @@ class MainWindow(QMainWindow):
         was_running = self.running
         self.running = False
         self.paused = False
-        self.status_signal.emit({'m': f"{FluentIcons.CHECKMARK} Done" if was_running else f"{FluentIcons.STOP} Stopped"})
+        summary = f"Completed {completed}/{len(queue)}" if was_running else "Stopped"
+        self.status_signal.emit({'m': summary, 'title': 'Auto Post Engine'})
 
         # Restore UI on the main thread
         self.batch_done.emit()
 
     def _on_batch_done(self):
+        for widget in (*self.batch_controls, self.browser_combo):
+            widget.setEnabled(True)
+        if self.content_stack.currentIndex() == 1:
+            self._refresh_history()
+        for i in range(self.queue_list.count()):
+            self.queue_list.item(i).setData(Qt.UserRole, False)
+        if '{title}' not in self.title_input.text():
+            self.title_input.clear()
         self.start_btn.setVisible(True)
         self.pause_btn.setVisible(False)
         self.stop_btn.setVisible(False)
@@ -1924,16 +1989,15 @@ class MainWindow(QMainWindow):
     
     def _save_config(self):
         data = {
-            'title': self.title_input.text(),
+            'title': self.title_input.text() if '{title}' in self.title_input.text() else '',
             'tags': self.tags_input.text(),
             'dur': self.duration_combo.currentText(),
             'crop': self.crop_toggle.isChecked(),
             'speed': self.speed_toggle.isChecked(),
             'user': self.user_input.text(),
-            'pwd': self.pwd_input.text(),
             'upload': self.upload_toggle.isChecked(),
             'autodel': self.autodel_toggle.isChecked(),
-            'browser': self.uploader.browser_type,
+            'browser': self.browser_combo.currentText().lower(),
             'throttle': self.throttle_combo.currentText()
         }
         try:
@@ -1949,14 +2013,12 @@ class MainWindow(QMainWindow):
             with open(CONFIG_PATH, 'r', encoding='utf-8') as f:
                 data = json.load(f)
             
-            if 'title' in data:
+            if '{title}' in (data.get('title') or ''):
                 self.title_input.setText(data['title'])
             if 'tags' in data:
                 self.tags_input.setText(data['tags'])
             if 'user' in data:
                 self.user_input.setText(data['user'])
-            if 'pwd' in data:
-                self.pwd_input.setText(data['pwd'])
             if 'dur' in data:
                 self.duration_combo.setCurrentText(str(data['dur']))
             if 'crop' in data:
@@ -1977,6 +2039,8 @@ class MainWindow(QMainWindow):
             pass
 
     def closeEvent(self, event):
+        self.processor.cancel()
+        self.uploader.cancel()
         self.running = False
         self.paused = False
         self._save_config()

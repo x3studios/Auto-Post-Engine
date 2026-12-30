@@ -3,6 +3,7 @@ TikTok Uploader - Uses Native Selenium 4.x Manager
 Bypasses webdriver_manager to avoid network/compatibility issues
 """
 
+from modules.metadata import clean_text, with_tags
 import time
 import os
 
@@ -14,6 +15,7 @@ except ImportError:
 # Try selenium
 try:
     from selenium import webdriver
+    from selenium.common.exceptions import TimeoutException
     from selenium.webdriver.common.by import By
     from selenium.webdriver.support.ui import WebDriverWait
     from selenium.webdriver.support import expected_conditions as EC
@@ -44,7 +46,7 @@ class TikTokUploader:
         
     def set_browser_preference(self, browser_type):
         """Allow app to set restored preference"""
-        if browser_type in ["chrome", "edge", "brave"]:
+        if browser_type in ["auto", "chrome", "edge", "brave"]:
             self.browser_type = browser_type
 
     def _get_default_browser_windows(self):
@@ -187,12 +189,11 @@ class TikTokUploader:
                 
             success_driver = try_launch(browser)
             if success_driver:
-                self.browser_type = browser
                 break
         
         if success_driver:
             self.driver = success_driver
-            if progress_callback: progress_callback(None, f"Browser Ready ({self.browser_type.title()})")
+            if progress_callback: progress_callback(None, f"Browser Ready ({browser.title()})")
             return True
         else:
             if progress_callback:
@@ -386,90 +387,74 @@ class TikTokUploader:
             report(50, "Waiting for processing...")
             time.sleep(15)
             
-            self.driver.switch_to.default_content()
-            
-            # Find caption/description editor
+            # Stay in the frame that owns the upload form.
+            expected = with_tags(caption, hashtags)
+            if self.cancelled or not expected:
+                return False
             report(60, "Setting caption...")
-            caption_set = False
-            
-            caption_selectors = [
-                "div[contenteditable='true'][data-text='true']",
-                "div.public-DraftEditor-content",
-                "div[contenteditable='true']",
-                "div[data-placeholder]",
-                "[class*='DraftEditor']",
-            ]
-            
-            for selector in caption_selectors:
-                try:
-                    elements = self.driver.find_elements(By.CSS_SELECTOR, selector)
-                    for elem in elements:
-                        if elem.is_displayed():
-                            elem.click()
-                            time.sleep(0.3)
-                            # Clear existing text
-                            elem.send_keys(Keys.CONTROL + "a")
-                            elem.send_keys(Keys.DELETE)
-                            
-                            # Simple clean caption
-                            full_caption = f"{caption} {hashtags}".strip()
-                            elem.send_keys(full_caption)
-                            caption_set = True
-                            report(70, f"Caption: {full_caption[:40]}...")
-                            break
-                    if caption_set:
-                        break
-                except:
-                    continue
-            
-            if not caption_set:
-                report(65, "Caption field issue, check manually...")
-            
-            time.sleep(2)
-            
-            # Find and click Post button
-            report(80, "Looking for Post button...")
-            
-            post_clicked = False
-            
-            # Method 1: Text search
-            buttons = self.driver.find_elements(By.TAG_NAME, "button")
-            for btn in buttons:
-                try:
-                    text = btn.text.strip().lower()
-                    if text == "post":
-                        self.driver.execute_script("arguments[0].scrollIntoView(true);", btn)
-                        time.sleep(0.5)
-                        btn.click()
-                        post_clicked = True
-                        report(90, "Post button clicked (Text Match)!")
-                        break
-                except:
-                    continue
-            
-            # Method 2: Data attribute
-            if not post_clicked:
-                try:
-                    post_btn = self.driver.find_element(By.CSS_SELECTOR, "[data-e2e='post-button']")
-                    self.driver.execute_script("arguments[0].scrollIntoView(true);", post_btn)
-                    post_btn.click()
-                    post_clicked = True
-                    report(90, "Post button clicked (Attribute Match)!")
-                except:
-                    pass
-            
-            if not post_clicked:
-                report(85, "WARNING: Auto-click failed. Please click POST manually.")
-                time.sleep(15)
+            editor = self._caption_editor()
+            if editor is None:
+                report(0, "No unique caption editor found. Posting stopped.")
+                return False
+            editor.click()
+            editor.send_keys(Keys.CONTROL, "a", Keys.NULL, Keys.BACKSPACE)
+            # Chromium's send_keys cannot type all emoji.
+            if any(ord(char) > 0xffff for char in expected):
+                self.driver.execute_cdp_cmd("Input.insertText", {"text": expected})
             else:
-                time.sleep(8)
-            
-            report(100, "Upload cycle complete!")
+                editor.send_keys(expected)
+
+            def post_button(driver):
+                if self.cancelled:
+                    raise RuntimeError("Upload cancelled")
+                for button in driver.find_elements(By.CSS_SELECTOR, "button, [data-e2e='post-button']"):
+                    if (button.get_attribute("data-e2e") == "post-button"
+                            or button.text.strip().casefold() == "post"):
+                        if button.is_displayed() and button.is_enabled() and button.get_attribute("aria-disabled") != "true":
+                            return button
+                return False
+
+            report(80, "Waiting for Post button...")
+            button = WebDriverWait(self.driver, 90).until(post_button)
+            self.driver.execute_script("arguments[0].scrollIntoView({block:'center'});", button)
+            time.sleep(0.5)
+            actual = editor.get_property("value") if editor.tag_name == "textarea" else editor.get_property("innerText")
+            if self.cancelled or clean_text(actual) != expected:
+                report(0, "Caption did not match. Posting stopped.")
+                return False
+            button.click()
+            report(90, "Waiting for upload confirmation...")
+            try:
+                WebDriverWait(self.driver, 45).until(self._post_confirmed)
+            except TimeoutException:
+                report(0, "Post unconfirmed. Check TikTok before retrying.")
+                return False
+            report(100, "Post confirmed.")
             return True
-            
+
         except Exception as e:
             report(0, f"Upload error: {e}")
             return False
+
+    def _caption_editor(self):
+        for selector in (
+            "[data-e2e*='caption'] [contenteditable='true'], textarea[name='caption']",
+            ".public-DraftEditor-content[contenteditable='true']",
+            "[contenteditable='true'][role='textbox']",
+        ):
+            visible = [el for el in self.driver.find_elements(By.CSS_SELECTOR, selector)
+                       if el.is_displayed() and el.is_enabled()]
+            if visible:
+                return visible[0] if len(visible) == 1 else None
+        return None
+
+    def _post_confirmed(self, driver):
+        if self.cancelled:
+            raise RuntimeError("Upload cancelled")
+        return any(el.is_displayed() for el in driver.find_elements(
+            By.XPATH, "//*[@data-e2e='upload-success' or normalize-space(.)='Upload another video'"
+            " or normalize-space(.)='Your video has been uploaded']"
+        ))
 
     def close(self):
         if self.driver:
