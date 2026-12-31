@@ -9,9 +9,32 @@ using Microsoft.UI.Composition;
 namespace Studio;
 internal sealed partial class Shell
 {
+    // Width affects hit testing and text layout. Retarget from the current
+    // displayed value, and detach the frame callback as soon as it settles.
+    sealed class ResizeMotion {
+        readonly Stopwatch time=new();
+        Action<double> apply;
+        double start,end;
+        public void Stop(){
+            if(time.IsRunning)CompositionTarget.Rendering-=Frame;
+            time.Reset();apply=null;
+        }
+        public void Run(double from,double to,bool instant,Action<double> update){
+            Stop();
+            if(instant||from==to){update(to);return;}
+            start=from;end=to;apply=update;
+            update(from);time.Start();CompositionTarget.Rendering+=Frame;
+        }
+        void Frame(object sender,object args){
+            double t=Math.Min(1,time.Elapsed.TotalMilliseconds/210);
+            var update=apply;
+            if(t==1){Stop();update(end);}
+            else update(start+(end-start)*(1-Math.Pow(1-t,3)));
+        }
+    }
     static Grid Adaptive(params FrameworkElement[] cells){
         var grid=Split(cells);
-        grid.RowSpacing=10;
+        grid.RowSpacing=16;
         int last=cells.Length;
         grid.SizeChanged+=(_,e)=>{
             int columns=e.NewSize.Width<490?1:cells.Length>2&&e.NewSize.Width<760?2:cells.Length;

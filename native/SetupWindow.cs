@@ -63,8 +63,8 @@ internal sealed partial class SetupWindow:Window
         toggle.OnContent=toggle.OffContent="";
         toggle.MinWidth=0;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle,name);
-        var row=new StackPanel{Orientation=Orientation.Horizontal,Spacing=14};
-        row.Children.Add(new FontIcon{Glyph=glyph,FontSize=16});
+        var row=new StackPanel{Orientation=Orientation.Horizontal,Spacing=16};
+        row.Children.Add(new Outline(glyph));
         row.Children.Add(Label(name,14));
         var card=Card(Pair(row,toggle));card.Padding=new Thickness(16,7,14,7);
         return card;
@@ -74,31 +74,40 @@ internal sealed partial class SetupWindow:Window
         public readonly StackPanel View=new(){Spacing=9};
         readonly TextBlock title,pct=Label("0%",14);
         readonly Border track=new(){Style=WindowFrame.Style("Track"),Opacity=.32};
-        readonly Border fill=new(){Style=WindowFrame.Style("Indicator"),CornerRadius=new CornerRadius(12)};
+        readonly Border fill=new(){Style=WindowFrame.Style("Indicator"),HorizontalAlignment=HorizontalAlignment.Left,Width=0};
         readonly Grid bar=new();
         int target;
         public Meter(string text,int height){
             title=Label(text,14);
-            bar.Height=height;bar.CornerRadius=new CornerRadius(12);bar.Children.Add(track);bar.Children.Add(fill);
+            bar.Height=height;
+            track.CornerRadius=fill.CornerRadius=new CornerRadius(height/2d);
+            bar.Children.Add(track);bar.Children.Add(fill);
             View.Children.Add(Pair(title,pct));View.Children.Add(bar);
-            bar.SizeChanged+=(_,_)=>{
-                bar.Clip=new Microsoft.UI.Xaml.Media.RectangleGeometry{Rect=new Windows.Foundation.Rect(0,0,bar.ActualWidth,bar.ActualHeight)};
-                Draw(false,false);
-            };
+            bar.SizeChanged+=(_,_)=>Draw(false,false);
+            bar.Unloaded+=(_,_)=>Stop();
+        }
+        readonly Stopwatch timer=new();
+        double from,to;
+        void Stop(){
+            if(timer.IsRunning)CompositionTarget.Rendering-=Tick;
+            timer.Reset();
+        }
+        void Tick(object sender,object args){
+            double t=Math.Min(1,timer.Elapsed.TotalMilliseconds/160);
+            fill.Width=t==1?to:from+(to-from)*(1-Math.Pow(1-t,3));
+            if(t==1)Stop();
         }
         void Draw(bool animate,bool reset){
-            float width=(float)bar.ActualWidth;
-            if(width<=0)return;
-            var end=new Vector3((target/100f-1)*width,0,0);
-            if(!animate){fill.Translation=end;return;}
-            var c=CompositionTarget.GetCompositorForCurrentThread();
-            var slide=c.CreateVector3KeyFrameAnimation();
-            slide.Target="Translation";
-            slide.Duration=TimeSpan.FromMilliseconds(155);
-            if(reset)slide.InsertKeyFrame(0,new Vector3(-width,0,0));
-            else slide.InsertExpressionKeyFrame(0,"this.StartingValue");
-            slide.InsertKeyFrame(1,end,c.CreateCubicBezierEasingFunction(new Vector2(.2f,.8f),new Vector2(.3f,1f)));
-            fill.StartAnimation(slide);
+            Stop();
+            to=bar.ActualWidth*target/100d;
+            // Keep both caps circular even below one diameter.
+            if(to>0)to=Math.Min(bar.ActualWidth,Math.Max(bar.Height,to));
+            from=reset?0:fill.Width;
+            if(!animate||to==0||from==to){fill.Width=to;return;}
+            fill.Width=Math.Max(bar.Height,from);
+            from=fill.Width;
+            timer.Start();
+            CompositionTarget.Rendering+=Tick;
         }
         public void Update(string text,int value,bool animate=false){
             bool reset=title.Text!=text;
@@ -108,7 +117,7 @@ internal sealed partial class SetupWindow:Window
         }
         public void Check(){
             var p=title.TransformToVisual(bar).TransformPoint(new Windows.Foundation.Point(0,title.ActualHeight));
-            if(p.Y>0 || bar.ActualWidth<50 || fill.ActualWidth>bar.ActualWidth+1)
+            if(p.Y>0 || bar.ActualWidth<50 || fill.ActualWidth>bar.ActualWidth+1 || fill.CornerRadius.TopLeft!=bar.Height/2 || (target==0 && fill.Width!=0))
                 throw new InvalidOperationException("Invalid progress layout.");
         }
     }
@@ -154,6 +163,7 @@ internal sealed partial class SetupWindow:Window
         hint.Opacity=.75;
         hint.Text="Version "+File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"VERSION")).Trim()+"   ·   Windows x64   ·   Offline setup";
         var browse=new Button{Content="Browse…",VerticalAlignment=VerticalAlignment.Bottom};
+        foreach(var button in new[]{browse,start,pause,cancel,remove})button.MinHeight=44;
         browse.Click+=async(_,_)=>{
             var picker=new FolderPicker();picker.FileTypeFilter.Add("*");
             WinRT.Interop.InitializeWithWindow.Initialize(picker,WinRT.Interop.WindowNative.GetWindowHandle(this));
@@ -183,7 +193,7 @@ internal sealed partial class SetupWindow:Window
         toggles.Children.Add(Setting("\uE8A7","Open after setup",launch));
         preferences.Children.Add(toggles);
         progress.Children.Add(Card(overall.View));progress.Children.Add(Card(component.View));progress.Children.Add(estimate);
-        var content=new StackPanel{Spacing=14,Margin=new Thickness(24,10,24,16)};
+        var content=new StackPanel{Spacing=16,Margin=new Thickness(24,10,24,16)};
         progress.Children.Add(new Expander{Header="Installation details",Content=detail,HorizontalAlignment=HorizontalAlignment.Stretch});
         var logo=new Image{Height=38,Width=38,Source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory,"icon.png")))};
         if(animate)logo.Loaded+=(_,_)=>{
@@ -278,7 +288,7 @@ internal sealed partial class SetupWindow:Window
             if(process.ExitCode!=0||!File.Exists(Path.Combine(Work,"location.txt")))throw new IOException("Windows setup failed with code "+process.ExitCode);
             Set("Installation complete",100,100,"Ready");
             hint.Text=launch.IsOn?"Choose Finish to open Auto Post Engine.":"Choose Finish to close setup.";
-            stage.Text="✓   Setup complete";
+            stage.Text="Setup complete";
             heading.Text="Ready to go";
             if(!Silent){
                 if(!launch.IsOn)File.WriteAllText(Path.Combine(Work,"skip-launch"),"");

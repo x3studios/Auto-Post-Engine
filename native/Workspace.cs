@@ -12,9 +12,13 @@ namespace Studio;
 internal sealed partial class Shell
 {
     static Expander Fold(string title,string glyph,FrameworkElement content,string caption=""){
-        var label=Column(Text(title,14,true));label.Spacing=2;
+        var label=Column(Text(title,14,true));label.Spacing=4;
         if(caption!="")label.Children.Add(Text(caption,12));
-        return new Expander{Header=Row(new FontIcon{Glyph=glyph,FontSize=17,Width=26},label),Content=content,
+        var header=Split(new Outline(glyph),label);
+        header.ColumnDefinitions[0].Width=GridLength.Auto;
+        header.MinHeight=caption==""?44:64;
+        header.Margin=new Thickness(8,4,8,4);
+        return new Expander{Header=header,Content=content,CornerRadius=new CornerRadius(12),
             HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
     }
     static readonly string[] widgets={"Overview","Coming up","Recent videos","This week","Storage","Activity"};
@@ -61,16 +65,66 @@ internal sealed partial class Shell
     readonly string[] groups={"Personalisation","Calendar and notifications","Video defaults","Windows integration","Automation and recovery","About and updates"};
     string focusGroup="";
     readonly Dictionary<string,Expander> sections=new();
+    static readonly string[][] keywords={
+        new[]{"Appearance","Accent colour","Dashboard cards"},
+        new[]{"Daily limits","Close to system tray","Batch notifications","Automatic update checks"},
+        new[]{"Advanced mode","Stay awake during jobs","Launch at sign-in","Random hashtags per video","Original hashtags","Processing"},
+        new[]{"Start in mini mode","Show window with Ctrl+Alt+P","Add videos from File Explorer","Efficiency mode when hidden and idle","Windows Hello on launch"},
+        new[]{"Import preset","Export preset","Automation","Backup","Diagnostics","Clean old files","Repair files","Rollback","Storage"},
+        new[]{"Account setup","Check for updates","Exit app","Uninstall"}
+    };
+    static readonly Dictionary<string,int> targets=new(){
+        ["Paste a video link"]=1,["Destination"]=1,["YouTube visibility"]=1,["Account slot"]=1,
+        ["Follow a channel"]=2,["Review inbox"]=2,["Check every (hours)"]=2,
+        ["Posting window"]=3,["Random delay (minutes)"]=3,["Local time"]=3,["Schedule post"]=3
+    };
+    IEnumerable<string> Matches(string input){
+        var words=input.Trim().Split(' ',StringSplitOptions.RemoveEmptyEntries);
+        return Commands().Where(x=>words.All(w=>x.Contains(w,StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(x=>x.Equals(input.Trim(),StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(x=>x.StartsWith(input.Trim(),StringComparison.OrdinalIgnoreCase));
+    }
+    static FrameworkElement Locate(FrameworkElement element,string query){
+        var name=element switch{
+            ToggleSwitch t=>t.Header,ComboBox c=>c.Header,NumberBox n=>n.Header,
+            TextBox t=>t.PlaceholderText,TimePicker t=>t.Header,Button b=>b.Content,TextBlock t=>t.Text,_=>null
+        };
+        if(query!=""&&name is string s&&s==query)return element;
+        if(element is Panel panel){
+            foreach(var child in panel.Children.OfType<FrameworkElement>()){
+                var match=Locate(child,query);
+                if(match!=null)return match;
+            }
+        }else if(element is Border border&&border.Child is FrameworkElement body)return Locate(body,query);
+        else if(element is ScrollViewer scroll&&scroll.Content is FrameworkElement view)return Locate(view,query);
+        return null;
+    }
+    void Jump(FrameworkElement root,string query){
+        DispatcherQueue.TryEnqueue(()=>{
+            if(root.XamlRoot==null)return;
+            var item=Locate(root,query)??root;
+            item.StartBringIntoView(new BringIntoViewOptions{AnimationDesired=!reduced,VerticalAlignmentRatio=.3});
+            if(item is Control control&&control.IsEnabled)control.Focus(FocusState.Keyboard);
+            Reveal(item);
+        });
+    }
+    string focusItem="";
     IEnumerable<string> Commands(){
         var recent=Pref("recent").Split('|').Where(x=>x!="");
         return recent.Concat(groups.Where(x=>On("fav"+x))).Concat(names)
             .Concat(new[]{"Accounts","Help","What’s new","Mini mode","Choose files","Customise dashboard","Video options","Refresh analytics"})
-            .Concat(groups).Distinct();
+            .Concat(groups).Concat(targets.Keys).Concat(keywords.SelectMany(x=>x)).Distinct();
     }
     bool RunCommand(string query){
         if(Commands().Contains(query))Save("recent",string.Join("|",new[]{query}.Concat(Pref("recent").Split('|')).Distinct().Take(4)));
+        if(targets.TryGetValue(query,out int destination)){
+            Go(destination);Jump((FrameworkElement)host.Children[0],query);return true;
+        }
+        int group=Array.FindIndex(keywords,items=>items.Contains(query));
+        focusItem=group<0?"":query;
+        if(group>=0)query=groups[group];
         if(groups.Contains(query)){
-            if(query==groups[4]&&!Advanced){Notice("Turn on Advanced mode in Video defaults first.");query=groups[2];}
+            if(query==groups[4]&&!Advanced){Notice("Turn on Advanced mode in Video defaults first.");query=groups[2];focusItem="Advanced mode";}
             focusGroup=query;Go(6);return true;
         }
         switch(query){
@@ -88,14 +142,18 @@ internal sealed partial class Shell
             Save("fav"+title,On("fav"+title)?"false":"true");
             star.Content=On("fav"+title)?"Remove from favourites":"Favourite";
         };
-        var section=Fold(title,glyph,Column(body,star),subtitle);
-        sections[title]=section;section.Tag=subtitle;
+        var content=Column(body,star);
+        content.Spacing=16;content.Margin=new Thickness(8);
+        if(body is StackPanel stack)stack.Spacing=16;
+        var section=Fold(title,glyph,content,subtitle);
+        sections[title]=section;section.Tag=subtitle+" "+string.Join(" ",keywords[index]);
         section.IsExpanded=focusGroup==title||On("open"+title);
-        section.Expanding+=(_,_)=>{crumb.Text="›   "+title;Save("open"+title,"true");};
+        section.Expanding+=(_,_)=>{Reveal(content);Save("open"+title,"true");};
         section.Collapsed+=(_,_)=>{crumb.Text="";Save("open"+title,"false");};
         if(focusGroup==title){
-            focusGroup="";crumb.Text="›   "+title;
-            section.Loaded+=(_,_)=>{section.StartBringIntoView();Pop(section);};
+            var item=focusItem;
+            focusGroup=focusItem="";
+            section.Loaded+=(_,_)=>Jump(item==""?section:content,item);
         }
         panel.Children.Add(section);
     }

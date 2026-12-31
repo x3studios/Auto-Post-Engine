@@ -139,7 +139,7 @@ class BrowserSession:
                 ordered.append(name)
         return ordered
 
-    def _launch(self, name):
+    def _launch(self, name, popup=None):
         binary = _find_binary(name)
         if name != "chrome" and not binary:
             return None
@@ -147,13 +147,21 @@ class BrowserSession:
         if binary:
             opts.binary_location = binary
         opts.add_argument(f"--user-data-dir={self._profile_dir()}")
-        opts.add_argument("--start-maximized")
+        if popup is not None:
+            x, y, width, height = map(int, popup)
+            # Only the provider owns the form and authentication redirects.
+            url = {"youtube": "https://studio.youtube.com", "tiktok": "https://www.tiktok.com/upload"}[self.PROFILE]
+            opts.add_argument(f"--app={url}")
+            opts.add_argument(f"--window-size={width},{height}")
+            opts.add_argument(f"--window-position={x},{y}")
+        else:
+            opts.add_argument("--start-maximized")
         opts.add_argument("--disable-notifications")
         opts.add_argument("--no-first-run")
         opts.add_argument("--no-default-browser-check")
         return webdriver.Edge(options=opts) if name == "edge" else webdriver.Chrome(options=opts)
 
-    def start(self, progress_callback=None):
+    def start(self, progress_callback=None, *, popup=None):
         """Start a browser. Returns True on success."""
         def report(msg):
             if progress_callback:
@@ -172,7 +180,7 @@ class BrowserSession:
                 break
             report(f"Starting {name.title()}...")
             try:
-                driver = self._launch(name)
+                driver = self._launch(name) if popup is None else self._launch(name, popup)
                 if driver:
                     self.driver = driver
                     self.browser_type = name

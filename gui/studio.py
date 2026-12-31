@@ -16,13 +16,13 @@ DEFAULTS=dict(advanced=False,quiet=False,quietStart=22,quietEnd=7,missed='catch 
     channel='stable',idle=False,refresh=False,cleanup=False,bandwidth=0,retries=1,checkSession=True)
 
 
-def login(client,slot,browser):
+def login(client,slot,browser,popup=None):
     client.close()
     client.reset()
     client.select_profile(slot)
     client.set_browser_preference(browser)
     try:
-        if client.start() and client.ensure_logged_in():return True
+        if client.start(popup=popup) and client.ensure_logged_in():return True
         raise ValueError(client.last_error or 'Not signed in.')
     finally:
         client.close()
@@ -340,7 +340,7 @@ class Studio:
                 return True
             if action=='login':
                 self.session=[value,args['profile'],args['browser']]
-                self.submit('login',login,getattr(w,value),args['profile'],args['browser'])
+                self.submit('login',login,getattr(w,value),args['profile'],args['browser'],args.get('popup'))
                 self.notice='Complete sign-in in your browser.'
             elif action=='setup':
                 for k,control in [('browser',w.browser_combo),('profile',w.profile),('target',w.platform_combo),('visibility',w.visibility_combo)]:

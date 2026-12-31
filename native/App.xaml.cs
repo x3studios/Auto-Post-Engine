@@ -75,11 +75,11 @@ internal sealed partial class Shell : Window
         chrome=new WindowFrame(this,"Auto Post Engine",theme);
         chrome.Size(1160,810,true);
         chrome.Surface.Children.Add(nav);
-        var body=new Grid{Padding=new Thickness(32,12,32,16),RowSpacing=10};
+        var body=new Grid{Padding=new Thickness(32,12,32,16),RowSpacing=8};
         foreach(var size in new[]{GridLength.Auto,new GridLength(1,GridUnitType.Star),GridLength.Auto})
             body.RowDefinitions.Add(new RowDefinition{Height=size});
         body.Children.Add(info);
-        var section=new Grid{RowSpacing=12};
+        var section=new Grid{RowSpacing=16};
         section.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});section.RowDefinitions.Add(new RowDefinition());
         var path=Row(heading,crumb);section.Children.Add(path);Grid.SetRow(host,1);section.Children.Add(host);
         Grid.SetRow(section,1); body.Children.Add(section);
@@ -210,7 +210,7 @@ internal sealed partial class Shell : Window
                 if(old==null){
                     var args=Environment.GetCommandLineArgs().Skip(1).ToArray();
                     if(args.Length==2)Launch(args);
-                    else if(!hidden&&On("mini")&&!Bool("first")&&File.Exists(Path.Combine(Home,"last-version.txt"))&&File.ReadAllText(Path.Combine(Home,"last-version.txt"))=="0.4.1")Mini();
+                    else if(!hidden&&On("mini")&&!Bool("first")&&File.Exists(Path.Combine(Home,"last-version.txt"))&&File.ReadAllText(Path.Combine(Home,"last-version.txt"))=="0.4.2")Mini();
                 }
                 DesktopState();UpdateChrome(old);
             }
@@ -265,9 +265,12 @@ internal sealed partial class Shell : Window
                 if(nav.Children[0].Visibility!=Visibility.Visible)throw new Exception("Full workspace did not return");
                 Travel(true);Travel(false);
                 if(page!="Queue")throw new Exception("History did not restore the queue");
-                RunCommand("Windows integration");nav.UpdateLayout();
+                if(Matches("windows hello").FirstOrDefault()!="Windows Hello on launch")throw new Exception("Missing settings search result");
+                RunCommand("Posting window");nav.UpdateLayout();
+                if(page!="Calendar"||Locate(host,"Posting window")==null)throw new Exception("Calendar control missing");
+                RunCommand("Windows Hello on launch");nav.UpdateLayout();
                 if(!sections["Windows integration"].IsExpanded)throw new Exception("Settings search failed");
-                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.4.1");
+                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.4.2");
                 Quit();clock.Start();return;
             }
             string keys=page switch{
@@ -283,24 +286,11 @@ internal sealed partial class Shell : Window
         var panel=Column(Text("Opening your workspace",25));
         foreach(int h in new[]{110,86,148,148}) panel.Children.Add(Tile(new Grid{Height=h}));
         if(reduced){host.Children.Add(panel);return;}
-        var sheen=new Border{Width=125,Opacity=.14,HorizontalAlignment=HorizontalAlignment.Left,IsHitTestVisible=false,
-            Background=new LinearGradientBrush{StartPoint=new Windows.Foundation.Point(0,0),EndPoint=new Windows.Foundation.Point(1,0),
-            GradientStops={new GradientStop{Color=Microsoft.UI.Colors.Transparent,Offset=0},new GradientStop{Color=Microsoft.UI.Colors.White,Offset=.5},
-                new GradientStop{Color=Microsoft.UI.Colors.Transparent,Offset=1}}}};
-        var surface=new Grid();surface.Children.Add(panel);surface.Children.Add(sheen);
-        var animation=new DoubleAnimation{From=.35,To=1,Duration=new Duration(TimeSpan.FromMilliseconds(740)),
+        var animation=new DoubleAnimation{From=.55,To=1,Duration=new Duration(TimeSpan.FromMilliseconds(740)),
             AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever};
         Storyboard.SetTarget(animation,panel);Storyboard.SetTargetProperty(animation,"Opacity");
-        var story=new Storyboard(); story.Children.Add(animation);host.Children.Add(surface);
-        panel.Loaded+=(_,_)=>{
-            story.Begin();
-            var c=CompositionTarget.GetCompositorForCurrentThread();
-            var slide=c.CreateVector3KeyFrameAnimation();slide.Target="Translation";
-            slide.InsertKeyFrame(0,new System.Numerics.Vector3(-150,0,0));slide.InsertKeyFrame(1,new System.Numerics.Vector3((float)host.ActualWidth,0,0));
-            slide.Duration=TimeSpan.FromMilliseconds(1250);
-            slide.IterationBehavior=Microsoft.UI.Composition.AnimationIterationBehavior.Forever;
-            sheen.StartAnimation(slide);
-        };
+        var story=new Storyboard();story.Children.Add(animation);host.Children.Add(panel);
+        panel.Loaded+=(_,_)=>story.Begin();
         panel.Unloaded+=(_,_)=>story.Stop();
     }
     readonly TextBlock heading=Text("",27,true),crumb=Text("",17);
@@ -309,10 +299,11 @@ internal sealed partial class Shell : Window
         counters.Clear();
         previewUpdates.Clear();localSearch=null;
         var panel=Column();
+        if(heading.Text!=page&&animate)Reveal(heading);
         heading.Text=page;crumb.Text="";
         panel.MaxWidth=1100;
         panel.HorizontalAlignment=HorizontalAlignment.Stretch;
-        panel.Spacing=10;
+        panel.Spacing=16;
         switch(page){
             case "Dashboard": Dashboard(panel);break;
             case "Queue": QueuePage(panel);break;

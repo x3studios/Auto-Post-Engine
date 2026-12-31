@@ -3,6 +3,23 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
  <Application.Resources>
   <ResourceDictionary>
+   <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Default">
+     <SolidColorBrush x:Key="WorkspaceSurface" Color="#202020"/>
+     <SolidColorBrush x:Key="CardSurface" Color="#2B2B2B"/>
+     <SolidColorBrush x:Key="CardEdge" Color="#404040"/>
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="Light">
+     <SolidColorBrush x:Key="WorkspaceSurface" Color="#EFEFEF"/>
+     <SolidColorBrush x:Key="CardSurface" Color="#FAFAFA"/>
+     <SolidColorBrush x:Key="CardEdge" Color="#DCDCDC"/>
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="HighContrast">
+     <SolidColorBrush x:Key="WorkspaceSurface" Color="{ThemeResource SystemColorWindowColor}"/>
+     <SolidColorBrush x:Key="CardSurface" Color="{ThemeResource SystemColorWindowColor}"/>
+     <SolidColorBrush x:Key="CardEdge" Color="{ThemeResource SystemColorWindowTextColor}"/>
+    </ResourceDictionary>
+   </ResourceDictionary.ThemeDictionaries>
    <ResourceDictionary.MergedDictionaries>
     <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls"/>
    </ResourceDictionary.MergedDictionaries>
@@ -10,13 +27,13 @@
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderBrush" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
-    <Setter Property="CornerRadius" Value="5"/>
+    <Setter Property="CornerRadius" Value="8"/>
    </Style>
    <Style x:Key="SelectedEntry" TargetType="Button" BasedOn="{StaticResource ChromeButton}">
     <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}"/>
    </Style>
    <Style x:Key="WindowSurface" TargetType="Grid">
-    <Setter Property="Background" Value="{ThemeResource ApplicationPageBackgroundThemeBrush}"/>
+    <Setter Property="Background" Value="{ThemeResource WorkspaceSurface}"/>
    </Style>
    <Style x:Key="Indicator" TargetType="Border">
     <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}"/>
@@ -27,11 +44,11 @@
     <Setter Property="CornerRadius" Value="10"/>
    </Style>
    <Style TargetType="Border" x:Key="Tile">
-    <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
-    <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+    <Setter Property="Background" Value="{ThemeResource CardSurface}"/>
+    <Setter Property="BorderBrush" Value="{ThemeResource CardEdge}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="8"/>
-    <Setter Property="Padding" Value="18,15"/>
+    <Setter Property="Padding" Value="16"/>
    </Style>
    <Style TargetType="TextBlock" x:Key="Emphasis">
     <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/>

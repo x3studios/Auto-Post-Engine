@@ -138,6 +138,7 @@ internal sealed partial class Shell
         try{Go(from.Pop());}finally{replay=false;direction=0;}
     }
     void BindKeys(){
+        chrome.Root.KeyboardAcceleratorPlacementMode=KeyboardAcceleratorPlacementMode.Hidden;
         void Bind(VirtualKey key,VirtualKeyModifiers mods,Action action){
             var k=new KeyboardAccelerator{Key=key,Modifiers=mods};
             k.Invoked+=(_,e)=>{if(!dialog&&data!=null&&!mini){action();e.Handled=true;}};

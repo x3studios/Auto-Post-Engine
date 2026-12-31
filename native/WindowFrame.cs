@@ -30,9 +30,7 @@ internal sealed class WindowFrame
         window.Title=label.Text=title;
         window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory,"app.ico"));
         Root.RequestedTheme=theme;
-        if(Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
-            window.SystemBackdrop=new MicaBackdrop{Kind=Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt};
-        else Root.Style=Style("WindowSurface");
+        Root.Style=Style("WindowSurface");
         Root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         Root.RowDefinitions.Add(new RowDefinition());
         var drag=new Grid{ColumnSpacing=12,Background=new SolidColorBrush(Colors.Transparent)};
@@ -68,7 +66,7 @@ internal sealed class WindowFrame
         var bar=window.AppWindow.TitleBar;
         double right=custom?(bar.RightInset>0?bar.RightInset/Scale:138):0;
         top.Padding=new Thickness(16,0,right+8,0);
-        if(custom)top.Height=bar.Height>0?Math.Max(40,bar.Height/Scale):48;
+        if(custom)top.Height=bar.Height>0?Math.Max(48,bar.Height/Scale):48;
     }
     public void Size(double width,double height,bool center=false){
         var area=DisplayArea.GetFromWindowId(window.AppWindow.Id,DisplayAreaFallback.Primary).WorkArea;
@@ -78,8 +76,8 @@ internal sealed class WindowFrame
         else window.AppWindow.Resize(new SizeInt32(w,h));
     }
     public static Button IconButton(string glyph,string name,Action action){
-        var b=new Button{Content=new FontIcon{Glyph=glyph,FontSize=16},Style=Style("ChromeButton"),
-            Width=36,Height=34,Padding=new Thickness(0),VerticalAlignment=VerticalAlignment.Center};
+        var b=new Button{Content=new Outline(glyph),Style=Style("ChromeButton"),
+            Width=44,Height=44,Padding=new Thickness(0),VerticalAlignment=VerticalAlignment.Center};
         ToolTipService.SetToolTip(b,name);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b,name);
         b.Click+=(_,_)=>action();

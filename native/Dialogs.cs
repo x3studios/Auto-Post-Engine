@@ -60,17 +60,27 @@ internal sealed partial class Shell
     static int Num(NumberBox box)=>double.IsFinite(box.Value)?(int)Math.Clamp(box.Value,box.Minimum,box.Maximum):(int)box.Minimum;
     static TextBox Input(string header,string value="")=>new(){Header=header,Text=value,TextWrapping=TextWrapping.Wrap};
     static Border Empty(string icon,string title,string detail)=>Tile(Column(
-        new FontIcon{Glyph=icon,FontSize=38,Margin=new Thickness(12)},Text(title,17,true),Text(detail,13)));
+        new Outline(icon),Text(title,17,true),Text(detail,13)));
     async void Accounts(){
         if(data==null||Bool("busy")||dialog){Notice("Finish the active batch before changing accounts.");return;}
         var browser=Pick("Browser",S("browser"),"Auto","Edge","Chrome","Brave");
         var profile=Profile();var target=Pick("Default destination",Label(S("target")),"Process only","YouTube","TikTok","YouTube + TikTok");
         var visibility=VisibilityPick();
-        var feedback=Text("Choose a browser, sign in on each website, then set your default destination. You can skip either account.");
+        var feedback=Text("Choose an account slot, then sign in directly with each provider in a small window. Both accounts are optional.");
         var controls=Column(feedback,Split(browser,profile));
         var buttons=Row();
         foreach(string service in new[]{"youtube","tiktok"}){
-            buttons.Children.Add(Btn(Label(service),()=>Send("login",service,new{profile=Value(profile),browser=Value(browser)})));
+            buttons.Children.Add(Btn(service=="youtube"?"Sign in with Google":"Sign in to TikTok",()=>{
+                var area=Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id,Microsoft.UI.Windowing.DisplayAreaFallback.Primary).WorkArea;
+                var pos=AppWindow.Position;
+                var size=AppWindow.Size;
+                double scale=chrome.Scale;
+                int w=Math.Min(area.Width,(int)(560*scale)),h=Math.Min(area.Height,(int)(720*scale));
+                int x=Math.Clamp(pos.X+(size.Width-w)/2,area.X,area.X+area.Width-w);
+                int y=Math.Clamp(pos.Y+(size.Height-h)/2,area.Y,area.Y+area.Height-h);
+                var popup=new[]{(int)(x/scale),(int)(y/scale),(int)(w/scale),(int)(h/scale)};
+                Send("login",service,new{profile=Value(profile),browser=Value(browser),popup});
+            }));
         }
         var cancel=Btn("Cancel sign-in",()=>Send("cancelLogin"));
         var statusLine=Text("");
@@ -80,13 +90,13 @@ internal sealed partial class Shell
             browser.IsEnabled=profile.IsEnabled=buttons.IsHitTestVisible=!waiting;
             foreach(Button b in buttons.Children)b.IsEnabled=!waiting;
             cancel.Visibility=waiting?Visibility.Visible:Visibility.Collapsed;
-            statusLine.Text=waiting?"Waiting for the browser…":S("notice");
+            statusLine.Text=waiting?"Complete sign-in in the provider window…":S("notice");
         };
         timer.Start();
         controls.Children.Add(buttons);controls.Children.Add(cancel);controls.Children.Add(statusLine);
         controls.Children.Add(Split(target,visibility));
         controls.Children.Add(Text("Start with Queue for individual videos or Channels for recurring checks. Review posts in Calendar before leaving the app in the tray.",13));
-        bool save=await Ask("Set up Auto Post Engine",controls,"Save preferences","Later");
+        bool save=await Ask("Connect accounts",controls,"Save preferences","Later");
         timer.Stop();
         if(save)Send("setup","",new{profile=Value(profile),browser=Value(browser),visibility=Value(visibility),
             target=new[]{"none","youtube","tiktok","both"}[target.SelectedIndex]});
@@ -97,7 +107,7 @@ internal sealed partial class Shell
         var notes=Column();
         foreach(var file in Directory.GetFiles(dir,"v*.md").OrderByDescending(x=>x))
             notes.Children.Add(new Expander{Header=Path.GetFileNameWithoutExtension(file),
-                HorizontalAlignment=HorizontalAlignment.Stretch,IsExpanded=file.EndsWith("v0.4.1.md"),
+                HorizontalAlignment=HorizontalAlignment.Stretch,IsExpanded=file.EndsWith("v0.4.2.md"),
                 Content=Text(File.ReadAllText(file).Replace("**","").Replace("## ",""))});
         await Ask("What’s new",notes,"","Close");
     }

@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![Version](https://img.shields.io/badge/version-v0.4.1-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-v0.4.2-blue?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64-0078D4?style=for-the-badge&logo=windows11&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 
@@ -20,7 +20,7 @@ Only Setup.exe, source.zip and SHA256SUMS.txt are uploaded for this version. Git
 
 ## Using the Windows workspace
 
-Choose **Customise** on Dashboard to arrange the cards. Use **Ctrl+K** to find commands or settings, **Ctrl+F** for contextual search and **Alt+Left** or **Alt+Right** for page history. Recent videos can open the first retained output. A missing output offers a source copy instead.
+Choose **Customise** on Dashboard to arrange the cards. Use **Ctrl+K** to find commands, individual settings and page controls such as Posting window or Windows Hello, **Ctrl+F** for contextual search and **Alt+Left** or **Alt+Right** for page history. Recent videos can open the first retained output. A missing output offers a source copy instead.
 
 Use **Queue order** with all filters cleared to reorder jobs by dragging. Pinned jobs come first. Right-click an item to change processing for that video. Save the selection or the whole queue as a playlist. Loading a playlist adds available videos to the manual queue and skips duplicates. Queue time estimates use the mean of the last twelve successful batches, weighted equally by batch.
 
@@ -30,7 +30,7 @@ Under **Settings → Windows integration**, enable the features you want. Window
 
 ## Get started
 
-1. In **Accounts**, choose a browser and slot. Sign in on each website and wait for verification. Reopen Accounts whenever needed. The browser profile keeps the session. The app does not ask for your password.
+1. In **Accounts**, choose a browser and slot. Sign in through the compact provider window and wait for verification. Reopen Accounts whenever needed. The browser profile keeps the session. The app does not ask for your password.
 2. In **Queue**, paste links supported by yt-dlp or select local videos. Hover a local file for a silent preview or choose **Play**. Windows media playback depends on installed codecs.
 3. Select videos with Ctrl or Shift to edit titles, descriptions and hashtags together. Use `{title}` to retain the original title and `{part}` for part labels. A split video gets labels such as Part 1/3. Shorts, TikToks and square or portrait clips up to three minutes stay whole.
 4. Verify the destination, visibility and account. **Process only** is the initial default. Uploads require appropriate permissions to publish the source material.

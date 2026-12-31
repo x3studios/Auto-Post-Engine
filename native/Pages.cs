@@ -24,13 +24,13 @@ internal sealed partial class Shell
     }
     static Border Tile(UIElement content)=>new(){Child=content,Style=StyleFor("Tile")};
     static StackPanel Column(params UIElement[] items){
-        var c=new StackPanel{Spacing=9};foreach(var item in items)c.Children.Add(item);return c;
+        var c=new StackPanel{Spacing=8};foreach(var item in items)c.Children.Add(item);return c;
     }
     static StackPanel Row(params UIElement[] items){
         var row=Column(items);row.Orientation=Orientation.Horizontal;return row;
     }
     static Grid Split(params FrameworkElement[] items){
-        var grid=new Grid{ColumnSpacing=12};
+        var grid=new Grid{ColumnSpacing=16};
         foreach(var item in items){
             Grid.SetColumn(item,grid.ColumnDefinitions.Count);
             grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
@@ -39,12 +39,12 @@ internal sealed partial class Shell
         return grid;
     }
     static Button Btn(string text,Action click,bool primary=false){
-        var b=new Button{Content=text,VerticalAlignment=VerticalAlignment.Bottom};
+        var b=new Button{Content=text,MinWidth=44,MinHeight=44,CornerRadius=new CornerRadius(8),VerticalAlignment=VerticalAlignment.Bottom};
         if(primary)b.Style=StyleFor("AccentButtonStyle");
         b.Click+=(_,_)=>click();return b;
     }
     static ComboBox Pick(string title,string selected,params string[] choices){
-        var c=new ComboBox{Header=title,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var c=new ComboBox{MinHeight=44,Header=title,HorizontalAlignment=HorizontalAlignment.Stretch};
         foreach(var choice in choices)c.Items.Add(choice);
         c.SelectedIndex=Math.Max(0,Array.FindIndex(choices,v=>v.Equals(selected,StringComparison.OrdinalIgnoreCase)));
         return c;
@@ -57,22 +57,22 @@ internal sealed partial class Shell
     static string Short(string v)=>v.Length>76?v.Substring(0,73)+"…":v;
     Border Metric(string title,string value,string glyph){
         var number=Accent(value,28);
+        Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(number,FontNumeralAlignment.Tabular);
         if(int.TryParse(value,out int goal))counters[title]=(number,goal);
-        return Tile(Column(Row(new FontIcon{Glyph=glyph,FontSize=15},Text(title,13)),number));
+        return Tile(Column(Row(new Outline(glyph),Text(title,13)),number));
     }
     TextBlock liveMessage;
     ProgressBar liveProgress;
     void Dashboard(StackPanel panel){
         var due=Items("jobs").Where(j=>j["state"].ToString()=="Pending").ToList();
         var cards=new System.Collections.Generic.Dictionary<string,FrameworkElement>();
-        var action=Column(Accent((DateTime.Now.Hour<12?"Good morning":DateTime.Now.Hour<18?"Good afternoon":"Good evening")+"   ·   "+DateTime.Now.ToString("dddd, d MMMM")),
-            Text(Bool("busy")?"Batch in progress":"What’s next?",23,true),
+        var action=Column(Text(Bool("busy")?LiveText():Items("queue").Count+" videos in queue   ·   "+due.Count+" scheduled",14,true),
             Row(Btn(Bool("busy")?"View queue":"Add videos",()=>Go(1),true),
                 Btn("Plan a post",()=>Go(3)),Btn("Account setup",Accounts)));
         var shortcuts=Row(Btn("Customise",Arrange));
         int resume=Array.IndexOf(names,Pref("last"));
         if(resume>0)shortcuts.Children.Add(Btn("Continue in "+names[resume],()=>Go(resume)));
-        action.Children.Add(shortcuts);
+        action.Spacing=16;
         panel.Children.Add(Tile(action));
         if(Bool("busy")){
             liveMessage=Text(LiveText());liveMessage.MaxLines=2;
@@ -116,6 +116,7 @@ internal sealed partial class Shell
         cards["Storage"]=Tile(Column(Text("Local storage",18,true),Text($"{S("free")} GB free   ·   {S("forecast")} GB estimated for this queue   ·   {S("savings")} MB recoverable"),Btn("Manage storage",()=>RunCommand("Automation and recovery"))));
         cards["Recent videos"]=RecentVideos();
         foreach(var name in Order())if(!On("hide"+name))panel.Children.Add(cards[name]);
+        panel.Children.Add(shortcuts);
     }
     string draft="";
     void QueuePage(StackPanel panel){
@@ -156,7 +157,7 @@ internal sealed partial class Shell
             if(Uri.TryCreate(details["avatar"]?.ToString(),UriKind.Absolute,out var avatar))icon.ProfilePicture=new BitmapImage(avatar);
             var actions=Row(Btn(enabled?"Pause":"Resume",()=>Send("toggle",url)),Btn("Rules",()=>Rule(f)),
                 Btn("Unfollow",async ()=>{if(await Ask("Unfollow channel?",Text(url),"Unfollow"))Send("unfollow",url);}));
-            panel.Children.Add(Tile(Column(Row(icon,Text(Short(details["name"]?.ToString()??url)+(details["verified"]?.GetValue<bool>()==true?"  ✓":""),15,true)),
+            panel.Children.Add(Tile(Column(Row(icon,Text(Short(details["name"]?.ToString()??url)+(details["verified"]?.GetValue<bool>()==true?"  ·  Verified":""),15,true)),
                 Text(Label(f["target"].ToString())+"   ·   "+f["mode"]+(enabled?"   ·   Next check "+f["due"]:"   ·   Paused")),actions)));
         }
         if(Items("feeds").Count==0)panel.Children.Add(Empty("\uE768","Follow your first channel","Choose newest or random unseen videos."));
@@ -216,7 +217,7 @@ internal sealed partial class Shell
             Send("schedule",source.Text,new{target=Value(target),profile=Value(profile),visibility=Value(visibility),
                 jitter=Value(jitter),preset=Value(preset),start=Num(start),end=Num(end),when=when.ToString("yyyy-MM-ddTHH:mm",System.Globalization.CultureInfo.InvariantCulture)});
         },true);
-        panel.Children.Add(Tile(Column(source,Split(day,time,jitter),Split(target,profile,visibility),Split(preset,start,end),
+        panel.Children.Add(Tile(Column(source,Adaptive(day,time,jitter),Adaptive(target,profile,visibility),Adaptive(preset,start,end),
             Text("Custom uses the time above. Other presets select a random time on the first matching day. Evenings use 18:00–22:00.",13),
             Accent("Suggested hours   ·   "+string.Join("    ",Items("highlights").Select(v=>v.ToString()))),
             Text("One whole video. A random delay adds up to the selected minutes. Keep the app running. Overdue posts wait for an available slot.",13),add)));
@@ -257,9 +258,10 @@ internal sealed partial class Shell
         sections.Clear();
         FrameworkElement Reset(FrameworkElement control,Action restore){
             var reset=WindowFrame.IconButton("\uE777","Reset to default",restore);
+            control.MinHeight=56;reset.VerticalAlignment=VerticalAlignment.Bottom;
             var line=Split(control,reset);line.ColumnDefinitions[1].Width=GridLength.Auto;return line;
         }
-        var search=localSearch=new TextBox{PlaceholderText="Find a setting"};
+        var search=localSearch=new TextBox{MinHeight=44,PlaceholderText="Find a setting",CornerRadius=new CornerRadius(8)};
         panel.Children.Add(search);
         search.TextChanged+=(_,_)=>{
             foreach(var pair in sections)pair.Value.Visibility=(pair.Key+" "+pair.Value.Tag).Contains(search.Text,StringComparison.OrdinalIgnoreCase)?Visibility.Visible:Visibility.Collapsed;
@@ -271,14 +273,14 @@ internal sealed partial class Shell
             chrome.Root.RequestedTheme=new[]{ElementTheme.Default,ElementTheme.Light,ElementTheme.Dark}[theme.SelectedIndex];
             try{File.WriteAllText(themePath,chrome.Root.RequestedTheme.ToString());}catch(Exception){Notice("Could not save appearance.");}
         };
-        Section(panel,0,"\uE790","Theme, accent colour and dashboard",Column(theme,Tile(Row(Accent("Preview"),Btn("Accent colour",Colour,true))),Row(Btn("System theme",()=>theme.SelectedIndex=0),Btn("Dashboard cards",Arrange))));
+        Section(panel,0,"\uE790","Theme, accent colour and dashboard",Column(theme,Row(Btn("Accent colour",Colour)),Row(Btn("System theme",()=>theme.SelectedIndex=0),Btn("Dashboard cards",Arrange))));
         ToggleSwitch Setting(string title,string key)=>new(){Header=title,IsOn=Bool(key)};
         var tray=Setting("Close to system tray","tray");var notify=Setting("Batch notifications","notify");
         var updates=Setting("Automatic update checks","update");
         NumberBox Limit(string name,string key)=>new(){Header=name,Minimum=1,Maximum=100,Value=int.Parse(S(key)),SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Inline};
         var yt=Limit("YouTube","youtube");var tt=Limit("TikTok","tiktok");
         Section(panel,1,"\uE787","Daily limits, tray and updates",Column(Text("Maximum daily attempts per destination, including jobs held for review. Manual batches and channel rules are separate.",13),
-            Adaptive(Reset(yt,()=>yt.Value=3),Reset(tt,()=>tt.Value=3)),Adaptive(Reset(tray,()=>tray.IsOn=false),Reset(notify,()=>notify.IsOn=true),Reset(updates,()=>updates.IsOn=true)),Btn("Save preferences",()=>{
+            Adaptive(Reset(yt,()=>yt.Value=3),Reset(tt,()=>tt.Value=3)),Adaptive(Reset(tray,()=>tray.IsOn=false),Reset(notify,()=>notify.IsOn=true)),Reset(updates,()=>updates.IsOn=true),Btn("Save preferences",()=>{
                 if(!double.IsFinite(yt.Value)||!double.IsFinite(tt.Value)){Notice("Enter a daily limit.");return;}
                 Send("settings","",new{youtube=(int)yt.Value,tiktok=(int)tt.Value,tray=tray.IsOn,notify=notify.IsOn,update=updates.IsOn});
             },true)));
@@ -287,7 +289,7 @@ internal sealed partial class Shell
         var advanced=Toggle("Advanced mode",Option("advanced"));var awake=Toggle("Stay awake during jobs",Option("awake"));
         var tags=Number("Random hashtags per video",data["options"]["randomTags"].GetValue<int>(),0,20);
         var original=Toggle("Original hashtags",Option("originalTags"));
-        Section(panel,2,"\uE714","Advanced mode, sleep, startup and hashtags",Column(Adaptive(Reset(advanced,()=>advanced.IsOn=false),Reset(awake,()=>awake.IsOn=false),Reset(startup,()=>startup.IsOn=false)),Adaptive(Reset(original,()=>original.IsOn=true),Reset(tags,()=>tags.Value=0)),
+        Section(panel,2,"\uE714","Advanced mode, sleep, startup and hashtags",Column(Adaptive(Reset(advanced,()=>advanced.IsOn=false),Reset(awake,()=>awake.IsOn=false)),Reset(startup,()=>startup.IsOn=false),Adaptive(Reset(original,()=>original.IsOn=true),Reset(tags,()=>tags.Value=0)),
             Row(Btn("Apply",()=>Send("options","",new{advanced=advanced.IsOn,awake=awake.IsOn,randomTags=Num(tags),originalTags=original.IsOn}),true),
             Btn("Edit hashtags.txt",()=>Send("hashtags")),Btn("Processing",Video))));
         Section(panel,3,"\uE7F8","Explorer, Windows Hello, mini mode and shortcuts",Integration());
@@ -304,7 +306,7 @@ internal sealed partial class Shell
         updateStatus.Text=S("updateText");
         var updateLine=Text(S("updateText"));
         updateStatus=updateLine;
-        var tools=Column(Text("Auto Post Engine   ·   0.4.1",17,true),
+        var tools=Column(Text("Auto Post Engine   ·   0.4.2",17,true),
             Row(Btn("Account setup",Accounts),Btn("Check for updates",()=>Send("check")),Btn("What’s new",Changes)),updateLine);
         if(data["offer"].AsObject().Count>0)tools.Children.Add(Btn("Download and install",async ()=>{
             if(await Ask("Install release?",Text("The verified installer will run when idle. Back up before downgrading."),"Continue"))Send("install");
