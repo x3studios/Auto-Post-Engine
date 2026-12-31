@@ -1,4 +1,5 @@
 """Local maintenance, official releases and opt-in account statistics."""
+from contextlib import closing
 import datetime as dt
 import hashlib
 import json
@@ -68,7 +69,7 @@ def archive(diagnostic):
     with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
         for name in ['calendar.db','history.db']:
             if not (root/name).exists(): continue
-            with sqlite3.connect(root/name) as db:
+            with closing(sqlite3.connect(root/name)) as db:
                 if diagnostic: z.writestr(name+'.txt',str(db.execute('PRAGMA quick_check').fetchone()))
                 else:
                     import tempfile
