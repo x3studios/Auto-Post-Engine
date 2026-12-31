@@ -70,6 +70,8 @@ class Bridge(Studio):
     def complete(self, summary, text):
         w = self.w
         self.toast = str(time.time_ns())+'|'+text if w.notifications.isChecked() else ''
+        if self.toast and w.tray and not (self.root/'alive').exists():
+            w.tray.showMessage('Auto Post Engine',text)
         self.plan.event('Failed' if summary['failed'] or summary['crashed'] else
                         'Stopped' if summary['stopped'] else 'Finished',text)
         for name in ('youtube','tiktok'):
@@ -94,7 +96,7 @@ class Bridge(Studio):
             for file in commands:
                 request = json.loads(file.read_text(encoding='utf-8-sig'))
                 file.unlink()
-                if request["action"]!="conditions": self.notice = ""
+                if request["action"] not in ("conditions","queuePrefs"): self.notice = ""
                 self.command(**request)
             if time.monotonic()<self.next_refresh and not commands:
                 return
@@ -122,7 +124,8 @@ class Bridge(Studio):
         elif self.extended(action,value,args):
             return
         elif action=='pause':
-            if w._busy: w._toggle_pause()
+            if self.hold():self.notice='Download paused. Choose Continue or change automation preferences.'
+            elif w._busy: w._toggle_pause()
         elif action=='stop':
             if w._busy: w._stop()
         elif action=='settings':

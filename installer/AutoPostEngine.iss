@@ -80,6 +80,10 @@ begin
       DeleteFile(ExpandConstant('{app}\history.db'));
       DeleteFile(ExpandConstant('{app}\recovery.json'));
       DeleteFile(ExpandConstant('{app}\appearance.txt'));
+      DeleteFile(ExpandConstant('{app}\accent.txt'));
+      DeleteFile(ExpandConstant('{app}\last-version.txt'));
+      DeleteFile(ExpandConstant('{app}\.studio\state.json'));
+      DeleteFile(ExpandConstant('{app}\.studio\metadata-draft.json'));
     end;
     if RemoveGroup('ACCOUNTS','browser accounts and sign-in profiles') then
       DelTree(ExpandConstant('{app}\browser_profiles'),True,True,True);
@@ -110,6 +114,8 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then begin
+    if ExpandConstant('{param:ADVANCED|}') <> '' then
+      RegWriteStringValue(HKCU,'Software\x3studios\AutoPostEngine','Advanced',ExpandConstant('{param:ADVANCED|0}'));
     if ExpandConstant('{param:ADVANCED|}') <> '' then
       SaveStringToFile(ExpandConstant('{app}\first-mode.txt'),ExpandConstant('{param:ADVANCED|0}'),False);
     if ExpandConstant('{param:STARTUP|}') = '1' then

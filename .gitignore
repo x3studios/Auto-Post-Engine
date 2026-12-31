@@ -74,3 +74,13 @@ calendar.db*
 appearance.txt
 native/bin/
 native/obj/
+
+.studio/
+last-version.txt
+first-mode.txt
+accent.txt
+backup-*.zip
+diagnostics-*.zip
+Analytics-*.pdf
+Analytics-*.csv
+History-*.csv

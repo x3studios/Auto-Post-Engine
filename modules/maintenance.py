@@ -71,10 +71,13 @@ def archive(diagnostic):
             with sqlite3.connect(root/name) as db:
                 if diagnostic: z.writestr(name+'.txt',str(db.execute('PRAGMA quick_check').fetchone()))
                 else:
-                    copy=sqlite3.connect(':memory:')
-                    db.backup(copy)
-                    z.writestr(name,copy.serialize())
-                    copy.close()
+                    import tempfile
+                    with tempfile.TemporaryDirectory() as directory:
+                        snapshot=Path(directory)/name
+                        copy=sqlite3.connect(snapshot)
+                        try:db.backup(copy)
+                        finally:copy.close()
+                        z.write(snapshot,name)
         if diagnostic:
             import platform
             z.writestr('diagnostics.txt',json.dumps(dict(system=platform.platform(),free=shutil.disk_usage(root).free,

@@ -110,6 +110,10 @@ class Setup : Form {
     bool finished;
     string installed;
     static bool silent;
+    [Conditional("TEST")]
+    static void LogStep(string text){
+        File.AppendAllText(Path.Combine(Application.StartupPath,"test-steps.txt"),text+Environment.NewLine);
+    }
 
     Label Caption(string text, int x, int y, int width, int fontSize) {
         var label = new Label {Text=text, Left=x, Top=y, Width=width, Height=24,
@@ -162,6 +166,11 @@ class Setup : Form {
         cancel.SetBounds(400,359,112,38);cancel.Text="Cancel";
         pause.SetBounds(273,359,115,38);pause.Text="Pause";pause.Visible=false;
         start.SetBounds(235,359,153,38);
+        if(!String.IsNullOrEmpty(prior)){
+            startup.Checked=Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run","AutoPostEngine",null)!=null;
+            advanced.Checked=Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\x3studios\AutoPostEngine","Advanced","0") as string=="1";
+            shortcut.Checked=File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"Auto Post Engine.lnk"));
+        }
         Action refresh=()=>start.Text=File.Exists(Path.Combine(folder.Text,"AutoPostEngine.exe"))?"Repair / update":"Install";
         folder.TextChanged+=(s,e)=>refresh();refresh();
         Controls.AddRange(new Control[]{cancel,pause,start});
@@ -181,6 +190,10 @@ class Setup : Form {
                 if(!Path.IsPathRooted(folder.Text)||folder.Text.Contains("\"")||folder.Text.TrimEnd('\\').Length<=3){
                     MessageBox.Show("Choose a dedicated installation folder.");return;
                 }
+                if(Directory.Exists(folder.Text) && Directory.EnumerateFileSystemEntries(folder.Text).Any() &&
+                        !File.Exists(Path.Combine(folder.Text,"AutoPostEngine.exe"))){
+                    MessageBox.Show("Choose an empty folder or your current Auto Post Engine folder."); return;
+                }
                 options=" /DIR=\""+folder.Text.TrimEnd('\\')+"\" /TASKS=\""+(shortcut.Checked?"desktopicon":"!desktopicon")+
                         "\" /ADVANCED="+(advanced.Checked?"1":"0")+" /STARTUP="+(startup.Checked?"1":"0");
             }
@@ -190,7 +203,10 @@ class Setup : Form {
             await Run();
         };
         ResumeLayout(true);
-        if(silent){Opacity=0;ShowInTaskbar=false;Shown+=(s,e)=>start.PerformClick();}
+        if(silent){
+            Opacity=0;ShowInTaskbar=false;
+            Shown+=async (s,e)=>{running=true;await Run();};
+        }
     }
     void UpdateBars(string label, int overall, int current, string remaining) {
         Invoke((Action)(()=> {
@@ -244,6 +260,7 @@ class Setup : Form {
         long previous=0;
         foreach (var file in Files) {
             CheckCancel();
+            LogStep(file.Label);
             Download(file,previous);
             previous+=file.Size;
         }
@@ -256,6 +273,7 @@ class Setup : Form {
 #if TEST
         args+=" /DIR=\""+Path.Combine(Application.StartupPath,"smoke")+"\"";
 #endif
+        LogStep("Running installer");
         using (var process=Process.Start(new ProcessStartInfo(Path.Combine(directory,"core.exe"),args)
             { UseShellExecute=false, WorkingDirectory=directory })) {
             var timer=Stopwatch.StartNew();
@@ -269,6 +287,7 @@ class Setup : Form {
             }
             if (process.ExitCode!=0) throw new Exception("Windows setup returned "+process.ExitCode);
         }
+        LogStep("Checking install location");
         installed=Path.Combine(File.ReadAllText(Path.Combine(directory,"location.txt"),System.Text.Encoding.Default),"AutoPostEngine.exe");
         if (!File.Exists(installed)) throw new IOException("Could not locate the installed app.");
         UpdateBars("Installation complete",100,100,"Ready");
@@ -279,6 +298,7 @@ class Setup : Form {
         retry=false;
         try {
 #if TEST
+            LogStep("Rendering");
             main.Verify(); part.Verify();
             foreach(Control c in Controls) if(c is Label && (c.Bounds.IntersectsWith(main.Bounds)||c.Bounds.IntersectsWith(part.Bounds))) throw new Exception("Installer text overlaps meter");
 #endif
@@ -304,7 +324,14 @@ class Setup : Form {
     [STAThread] static void Main(string[] args) {
         silent=args.Any(a=>a.Equals("/VERYSILENT",StringComparison.OrdinalIgnoreCase));
         ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
+        LogStep("Starting");
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         Application.EnableVisualStyles();
-        Application.Run(new Setup());
+        try{ Application.Run(new Setup()); }
+        catch(Exception e){
+            LogStep(e.ToString());
+            if(!silent)MessageBox.Show(e.Message,"Setup failed");
+            Environment.ExitCode=1;
+        }
     }
 }

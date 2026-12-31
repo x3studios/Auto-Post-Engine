@@ -2237,6 +2237,7 @@ class MainWindow(Desktop, QMainWindow):
         crashed = False
         completed = False
         from modules.automation import Prefetch,quiet,tags_for
+        self.successful_sources=[]
         defaults=config
         pool=None
         try:
@@ -2382,6 +2383,16 @@ class MainWindow(Desktop, QMainWindow):
                                 self.status_signal.emit("Waiting for quiet hours to end…",-1)
                                 time.sleep(1)
                             if not self.running: break
+                            attempt=(video_key(url),target,config["profile"],j+1)
+                            if hasattr(self,"bridge"):
+                                claimed=self.db.claim(*attempt)
+                                if claimed!="New":
+                                    if claimed=="Review":
+                                        failed+=1
+                                        self._log(f"Check {target_name} for {part_label} before retrying. See History.","error")
+                                    else:
+                                        self._log(f"Already uploaded {part_label} to {target_name}.")
+                                    continue
                             checkpoint(i, f"upload-{target}")
                             self.status_signal.emit(
                                 f"Uploading {part_label} to {target_name}...",
@@ -2412,6 +2423,8 @@ class MainWindow(Desktop, QMainWindow):
                             if not self.running:
                                 break
                             if ok:
+                                if hasattr(self,"bridge"):
+                                    self.db.settle(*attempt,True)
                                 if hasattr(self,"bridge") and getattr(uploader,"published_url",""):
                                     self.bridge.linked.put(uploader.published_url)
                                 self._log(f"Uploaded {part_label} to {target_name}.", "success")
@@ -2437,6 +2450,7 @@ class MainWindow(Desktop, QMainWindow):
                         failed_jobs += 1
                         self._log(f"Job {i+1}: {status}, but history could not be saved.", "error")
                         continue
+                    self.successful_sources.append(url)
                     ok_jobs += 1
                     checkpoint(i+1, "finished")
                     self.status_signal.emit(f"Job {i+1} done: {status}.", 100)
@@ -2493,6 +2507,10 @@ class MainWindow(Desktop, QMainWindow):
     def _on_batch_done(self):
         feed = self._active_feed
         if not feed:
+            if hasattr(self,"bridge"):
+                for i in reversed(range(self.queue_list.count())):
+                    if self.queue_list.item(i).text() in getattr(self,"successful_sources",()):
+                        self.queue_list.takeItem(i)
             for i in range(self.queue_list.count()):
                 self.queue_list.item(i).setData(Qt.UserRole, False)
             if "{title}" not in self.title_input.text():

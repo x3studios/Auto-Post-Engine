@@ -83,7 +83,7 @@ internal sealed partial class Shell : Window
             if(quitting) return;
             e.Cancel=true;
             if(data!=null && Bool("hasTray") && Bool("tray")){
-                quitting=true;detached=true;Close();
+                quitting=true;detached=true;e.Cancel=false;
             }
             else if(data!=null && Bool("hasTray") && Bool("busy")) AppWindow.Hide();
             else if(data!=null && Bool("busy")) Notice("Stop the batch before exiting.");
@@ -191,14 +191,26 @@ internal sealed partial class Shell : Window
             }
             if(smoke){
                 foreach(string name in names){page=name;Render(false);host.UpdateLayout();}
+                // Exercise populated lists and interrupted page and sidebar transitions without submitting jobs.
+                Items("queue").Add("https://example.invalid/preview");
+                Items("metrics").Add(JsonNode.Parse("[\"YouTube\",\"UI check\",\"2026-01-01 11:00\",12,1,0]"));
+                Items("holds").Add(JsonNode.Parse("[\"review\",\"youtube\",\"default\",1]"));
+                data["options"]["advanced"]=true;
+                foreach(int index in new[]{1,4,5,6,2,0,3,1}){
+                    goal=goal>100?58:202;
+                    Go(index);host.UpdateLayout();Step();
+                }
+                for(int frame=0;frame<40;frame++)Step();
+                if(rail.Width!=goal || entering!=null || page!="Queue")throw new Exception("Transition did not settle");
+
                 File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.3.5");
                 Quit();return;
             }
             string keys=page switch{
                 "Queue"=>"queue images busy paused target visibility profile edits",
                 "Calendar"=>"jobs profile", "Settings"=>"tray notify update youtube tiktok options offer versions",
-                "Analytics"=>"metrics refreshed events posted failed audience","History"=>"events history",
-                "Channels"=>"feeds pending",_=>"jobs feeds accounts history events queue busy paused posted failed"};
+                "Analytics"=>"metrics refreshed events posted failed audience","History"=>"events history holds",
+                "Channels"=>"feeds pending",_=>"jobs feeds accounts history events holds queue busy paused posted failed percent"};
             if(old==null || keys.Split(' ').Any(k=>!JsonNode.DeepEquals(old[k],data[k])))Render(old==null);
         }catch(IOException){}
     }
@@ -213,6 +225,7 @@ internal sealed partial class Shell : Window
         panel.Unloaded+=(_,_)=>story.Stop();
     }
     void Render(bool animate){
+        counters.Clear();
         var panel=Column(Text(page,29,true));
         panel.Spacing=14;
         switch(page){

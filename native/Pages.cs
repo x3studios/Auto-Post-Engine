@@ -67,6 +67,7 @@ internal sealed partial class Shell
             Row(Btn(Bool("busy")?"View queue":"Add videos",()=>Go(1),true),
                 Btn("Plan a post",()=>Go(3)),Btn("Account setup",Accounts)));
         panel.Children.Add(Tile(action));
+        if(Bool("busy"))panel.Children.Add(Tile(Column(Text(S("status")),new ProgressBar{Maximum=100,Value=int.TryParse(S("percent").TrimEnd('%'),out int pct)?pct:0})));
         panel.Children.Add(Split(Metric("Posted videos",S("posted"),"\uE73E"),
             Metric("Failed batches",S("failed"),"\uE7BA"),Metric("In queue",Items("queue").Count.ToString(),"\uE8FD"),
             Metric("Scheduled",due.Count.ToString(),"\uE787")));
@@ -90,6 +91,7 @@ internal sealed partial class Shell
         if(recent.Children.Count==1)recent.Children.Add(Empty("\uE9F9","Ready for your first video","Your processing and publishing results will appear here."));
         foreach(var j in Items("jobs").Where(j=>j["state"].ToString()=="Review").Take(3))
             recent.Children.Add(Accent("Needs review   ·   "+j["source"]));
+        if(Items("holds").Count>0)recent.Children.Add(Btn("Review uncertain uploads in History",()=>Go(5)));
         panel.Children.Add(Tile(recent));
     }
     string draft="";
@@ -100,6 +102,11 @@ internal sealed partial class Shell
         var destination=Pick("Destination",Label(S("target")),"Process only","YouTube","TikTok","YouTube + TikTok");
         var options=Split(destination,profile,visibility);
         options.IsHitTestVisible=!Bool("busy");
+        foreach(var choice in new[]{destination,profile,visibility})choice.SelectionChanged+=(_,_)=>{
+            if(destination.SelectedIndex>=0&&profile.SelectedIndex>=0&&visibility.SelectedIndex>=0)
+                Send("queuePrefs","",new{target=new[]{"none","youtube","tiktok","both"}[destination.SelectedIndex],
+                    profile=Value(profile),visibility=Value(visibility)});
+        };
         var actions=Bool("busy")?Row(Btn(Bool("paused")?"Resume":"Pause",()=>Send("pause"),true),
             Btn("Stop",()=>Send("stop")),Btn("View activity",async ()=>await Ask("Activity",Text(S("activity")),"","Close"))):
             Row(Btn("Start batch",()=>Send("run",new[]{"none","youtube","tiktok","both"}[destination.SelectedIndex],
@@ -136,6 +143,15 @@ internal sealed partial class Shell
         else panel.Children.Add(Text("No videos waiting for review.",13));
     }
     void History(StackPanel panel){
+        foreach(var attempt in Items("holds")){
+            var row=attempt.AsArray();
+            async void Resolve(bool posted){
+                if(await Ask("Confirm upload status",Text(posted?"Keep this part blocked as already posted?":"Allow another attempt? Only continue if the post is absent from the destination."),"Confirm"))
+                    Send("resolve","",new{attempt=row,posted});
+            }
+            panel.Children.Add(Tile(Column(Accent("Review before retrying"),Text(row[0]+"   ·   "+row[1]+"   ·   Account "+row[2]+"   ·   Part "+row[3]),
+                Row(Btn("Already posted",()=>Resolve(true)),Btn("Not posted",()=>Resolve(false))))));
+        }
         var filter=Input("Search history");
         var results=Column();
         panel.Children.Add(Row(Btn("Export CSV",()=>Export(false,true)),Btn("Copy activity",()=>Copy(S("activity")))));
@@ -226,10 +242,12 @@ internal sealed partial class Shell
                 if(!double.IsFinite(yt.Value)||!double.IsFinite(tt.Value)){Notice("Enter a daily limit.");return;}
                 Send("settings","",new{youtube=(int)yt.Value,tiktok=(int)tt.Value,tray=tray.IsOn,notify=notify.IsOn,update=updates.IsOn});
             },true))));
+        var startup=Setting("Launch at sign-in","startup");
+        startup.Toggled+=(_,_)=>Send("startup","",new{enable=startup.IsOn});
         var advanced=Toggle("Advanced mode",Option("advanced"));var awake=Toggle("Stay awake during jobs",Option("awake"));
         var tags=Number("Random hashtags per video",data["options"]["randomTags"].GetValue<int>(),0,20);
         var original=Toggle("Original hashtags",Option("originalTags"));
-        panel.Children.Add(Tile(Column(Split(advanced,awake),Split(original,tags),
+        panel.Children.Add(Tile(Column(Split(advanced,awake,startup),Split(original,tags),
             Row(Btn("Apply",()=>Send("options","",new{advanced=advanced.IsOn,awake=awake.IsOn,randomTags=Num(tags),originalTags=original.IsOn}),true),
             Btn("Edit hashtags.txt",()=>Send("hashtags")),Btn("Accent colour",Colour)))));
         if(Advanced)panel.Children.Add(Tile(Column(Text("Automation and recovery",17,true),

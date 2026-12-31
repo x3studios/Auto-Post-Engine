@@ -62,6 +62,12 @@ class Studio:
         self.edits=self.plan.get('edits',{})
         self.batch_start=None
         self.network_paused=False
+        self.sleep_held=False
+        self.network=None
+        if os.name=='nt' and not self.smoke:
+            from PySide6.QtNetwork import QNetworkInformation
+            QNetworkInformation.loadDefaultBackend()
+            self.network=QNetworkInformation.instance()
         self.sync_settings()
 
     def sync_settings(self):
@@ -71,6 +77,7 @@ class Studio:
 
     def prepare(self,cfg):
         self.batch_start=time.monotonic()
+        self.network_paused=False
         self.w.job_index=0
         self.w.job_total=len(cfg['queue'])
         cfg.update(self.options,tagFile=str(self.base/'hashtags.txt'),rate=self.options['bandwidth'],
@@ -124,14 +131,14 @@ class Studio:
             elif key in ('check','repair','rollback'):
                 self.offer=value
                 self.updateText=(key.title()+' · v'+value['version']+' available') if value else 'No matching release available.'
-                self.notice=self.updateText
+                if value or key!='check':self.notice=self.updateText
                 if value and key=='check' and self.options['idle']: self.fetch_update()
             elif key=='install':
                 self.waiting=value
                 self.updateText='Verified. Waiting for idle.'
             elif key in ('backup','diagnostics'):
                 self.notice='Saved '+value
-                if os.name=='nt':os.startfile(str(self.base))
+                if os.name=='nt' and not self.smoke:os.startfile(str(self.base))
 
     def monitor(self,now):
         if not self.options['watch'] or self.w._busy:return
@@ -160,6 +167,17 @@ class Studio:
     def pulse(self):
         now=time.time()
         w=self.w
+        if os.name=='nt' and not self.smoke:
+            import ctypes
+            awake=bool(self.options['awake'] and w.running and not w.paused)
+            if self.sleep_held!=awake:
+                ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if awake else 0x80000000)
+                self.sleep_held=awake
+            heartbeat=self.root/'alive'
+            if not heartbeat.exists() or now-heartbeat.stat().st_mtime>12:
+                status=(ctypes.c_ubyte*12)()
+                low=ctypes.windll.kernel32.GetSystemPowerStatus(status) and status[0]==0 and status[2]<20
+                self.condition='Low battery' if low else 'Metered connection' if self.network and self.network.isMetered() else ''
         self.results()
         if self.waiting and not w._busy and not w._lookup and not self.session:
             if updater.launch_installer(self.waiting,str(Path(app_dir(),'AutoPostEngine.exe'))):w._quit()
@@ -186,7 +204,8 @@ class Studio:
         if self.smoke:return
         if now>=self.next_scan:
             self.next_scan=now+10
-            self.monitor(now)
+            try:self.monitor(now)
+            except OSError:self.notice='Watch folder is unavailable.'
         if now>=self.next_cleanup and self.options['cleanup'] and not w._busy:
             self.next_cleanup=now+86400
             w._cleanup()
@@ -208,7 +227,7 @@ class Studio:
             elapsed=time.monotonic()-self.batch_start
             done=(w.job_index+max(0,min(100,w.live_bar.value()))/100)/max(1,w.job_total)
             if done>.01 and elapsed>4:eta=f'About {int(elapsed*(1/done-1)/60)+1} min left'
-        return dict(options=self.options,offer=self.offer,updateText=self.updateText,versions=self.plan.get('versions',''),
+        return dict(startup=w.startup.isChecked(),holds=w.db.holds(),options=self.options,offer=self.offer,updateText=self.updateText,versions=self.plan.get('versions',''),
             first=not w.setup_complete,login=self.session,undo=bool(self.undo),hold=self.hold(),eta=eta,
             free=self.free,forecast=self.forecast,savings=self.savings,audience=self.plan.get('audience',{}),
             video=w._job_options(),browser=w.browser_combo.currentData(),edits=self.edits,activity=w.log_output.toPlainText()[-3000:])
@@ -216,10 +235,24 @@ class Studio:
     def extended(self,action,value,args):
         from gui.app import set_combo_value
         w=self.w
+        if action=='startup':
+            if w.startup.isEnabled():w.startup.setChecked(args['enable'])
+            return True
+        if action=='resolve':
+            if not w._busy:
+                w.db.settle(*args['attempt'],args['posted'])
+                self.notice='Upload record updated.'
+            return True
         if action=='export':
             rows=w.db.get_all_history() if args['history'] else self.plan.get('metrics',[])
             self.notice='Saved '+m.export(rows,**args)
-            if os.name=='nt': os.startfile(str(self.base))
+            if os.name=='nt' and not self.smoke: os.startfile(str(self.base))
+            return True
+        if action=='queuePrefs':
+            if not w._busy:
+                for key,control in [('profile',w.profile),('target',w.platform_combo),('visibility',w.visibility_combo)]:
+                    set_combo_value(control,args[key])
+                w._save_config()
             return True
         if action=='conditions':
             self.condition=value
@@ -229,6 +262,10 @@ class Studio:
             for k in DEFAULTS:
                 if k in args:self.options[k]=args[k]
             self.plan.set('options',self.options)
+            if os.name=='nt' and not self.smoke:
+                import winreg
+                with winreg.CreateKey(winreg.HKEY_CURRENT_USER,r'Software\x3studios\AutoPostEngine') as key:
+                    winreg.SetValueEx(key,'Advanced',0,winreg.REG_SZ,str(int(self.options['advanced'])))
             self.sync_settings()
             self.notice='Preferences saved.'
         elif action=='cancelLogin':

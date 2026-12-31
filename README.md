@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![Version](https://img.shields.io/badge/version-v0.1.0-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-v0.3.5-blue?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64-0078D4?style=for-the-badge&logo=windows11&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 
@@ -12,39 +12,29 @@
 
 ---
 
-## Install (recommended)
+## Install on Windows
 
-1. Open the [Releases](../../releases/latest) page.
-2. Download **AutoPostEngine-0.1.0-Setup.exe**.
-3. Run the small online installer. It downloads and verifies the video tools and desktop app. The two progress bars show total progress and the current component.
-4. Start **Auto Post Engine** from the Start Menu or Desktop.
+Download [Setup.exe](../../releases/latest/download/Setup.exe) for x64 Windows 10 version 2004 or newer. Setup includes the desktop runtimes, FFmpeg and FFprobe. You can run it offline, pause extraction and choose a dedicated installation folder. The progress bars show overall progress and the current component. Transfer speed refers to reading the offline bundle. Choose whether to create a shortcut, launch at sign-in and start in Advanced mode. Startup and Advanced are off on a fresh installation.
 
-No Python. No terminal. FFmpeg is included.
+Only Setup.exe, source.zip and SHA256SUMS.txt are uploaded for this version. GitHub also generates two source archives. For a checksum comparison, run `Get-FileHash .\Setup.exe` in PowerShell and compare with the Setup.exe entry in SHA256SUMS.txt.
 
-## First launch
+## Get started
 
-Choose a browser and account slot. Open **YouTube Studio** or **TikTok** and sign in directly on the website. Setup checks the session and closes that browser window. Choose your manual queue destination and YouTube visibility, or keep **Process only**. Setup never publishes a video or changes a channel schedule.
+1. In **Accounts**, choose a browser and slot. Sign in on each website and wait for verification. Reopen Accounts whenever needed. The browser profile keeps the session. The app does not ask for your password.
+2. In **Queue**, paste links supported by yt-dlp or select local videos. Hover a local file for a silent preview or choose **Play**. Windows media playback depends on installed codecs.
+3. Select videos with Ctrl or Shift to edit titles, descriptions and hashtags together. Use `{title}` to retain the original title and `{part}` for part labels. A split video gets labels such as Part 1/3. Shorts, TikToks and square or portrait clips up to three minutes stay whole.
+4. Verify the destination, visibility and account. **Process only** is the initial default. Uploads require appropriate permissions to publish the source material.
+5. Use **Settings** to sample hashtags from hashtags.txt, edit your theme or enable additional automation controls. Optional clipboard detection looks for HTTPS links and waits for your approval before adding them.
 
-**Skip setup** keeps your current settings. Reopen **Account setup** from Dashboard or Settings any time. Sign-ins remain in the local browser profile even if you cancel the wizard.
+If a job is interrupted, check the posting destination before resuming. The app restores the manual queue for review. Downloads support partial files where the server allows them. Retries apply to downloads. An uncertain publish is held for review to avoid duplicates.
 
-## Portable version
+## Scheduling
 
-1. Download **AutoPostEngine-0.1.0-portable-win64.zip** from Releases.
-2. Unzip it to a folder.
-3. Run `AutoPostEngine.exe`.
-
-In portable mode, settings, history, downloads, and logs stay in the same folder.
-
-## Windows workspace
-
-The x64 release runs on Windows 10 version 2004 and later. The main workspace uses WinUI 3 with Windows accent colours, Mica on supported systems and a fallback surface elsewhere. Select **Settings** to follow your system theme or choose light or dark. Advanced editors, sign-in and update prompts use the existing PySide6 interface.
-
-- **Dashboard** shows upcoming posts, channel checks, the last verification of each browser account slot, queue size, posted sources and failed batches. Verification timestamps do not guarantee a session is still signed in.
-- **Queue** accepts local videos and links supported by yt-dlp. Right-click a row to load a thumbnail, prioritise or remove it. Local thumbnails load automatically. Select the destination, visibility and account before starting. New installations default to processing only.
-- **Channels** follows YouTube channels, Shorts tabs and TikTok profiles. New rules here send items to the review inbox. Open **Advanced rules** to enable automatic uploads, filters and source limits.
-- **Calendar** schedules a whole video for YouTube or TikTok. Select a time and an optional random delay, sampled once between zero and the chosen minutes. Drag a pending entry to a new day to keep its time. Daily calendar limits count attempts per destination, independently of manual batches and channel checks. Overdue entries run when capacity is available. Check the destination before re-adding an interrupted post.
-- **History** includes recent batch outcomes. Open Search or export for the full per-source history.
-- **Settings** controls automatic update checks, tray operation, notifications and calendar limits. Keep the app running for schedules. Uninstall preserves videos, browser profiles and local history.
+- **Channels** follows YouTube channels, Shorts tabs or TikTok profiles. Pick newest or random unseen videos from up to 100 recent entries. Review is enabled initially. Open **Rules** to configure filters, limits, account and automatic posting. A positive queue refill target moves review items into the manual queue without starting a batch.
+- **Calendar** posts one whole video per entry. Custom uses a specific time. Other presets select a random time in the configured window on the matching day. Optional jitter adds up to the selected minutes, which can move a post beyond the window. Drag a pending entry to another day to keep its time.
+- Daily calendar limits cover attempts per platform, including failures. Channel rules and manual batches are separate. Quiet hours defer publishing. Calendar posts more than 15 minutes late can catch up, skip or reschedule to the next occurrence of their local time.
+- **Close to system tray** lets the per-user worker run independently of the window while you are signed in. Use Exit to end the worker. The worker cannot publish while the machine is asleep or signed out. **Stay awake during jobs** is off by default.
+- A watch folder adds stable files to the queue once per path. Metered data or low battery can pause downloads. A one-hour override is available. Parallel downloads use separate metadata and share the configured speed budget.
 
 ## Platform analytics
 
@@ -52,47 +42,13 @@ Set the user environment variable `APE_YOUTUBE_API_KEY` for the YouTube Data API
 
 One refresh accepts up to 50 YouTube and 20 TikTok videos. The latest successful results are cached locally. Unavailable metrics appear as a dash. Posting-hour comparisons use average lifetime views across at least two videos in each of at least two local publication hours per platform. Video age and audience differences can affect these figures.
 
-## Video and text tools
+Analytics is available in both modes. Filters compare videos published during the current and preceding periods using lifetime engagement, not daily view increments. Engagement is likes plus comments divided by views. Growth uses daily observations of public YouTube counts or authorised TikTok counts. TikTok may require additional user.info.basic and user.info.stats scopes. Uploads are linked only when the platform returns a confirmed video link. If no link appears, add it manually. Reports export the selected video rows. Optional hourly refresh uses the saved links.
 
-Choose padding or centre crop, quality, audio normalisation, thumbnails and CPU or compatible hardware encoding. If hardware encoding fails, processing retries on CPU. Auto-delete never removes local originals. Use `{title}` and `{part}` in YouTube descriptions. Local drafting requires a running Ollama instance and an installed model. The app sends the entered brief to localhost only and displays the draft for approval.
+## Maintenance and privacy
 
-## How to use
+Advanced mode provides backups, diagnostics, dependency version checks, repair and rollback. Store backups securely because settings, URLs and posting history are private. Automatic cleanup removes temporary download files older than seven days. Repair downloads and verifies the matching installer. Release checks use GitHub. Beta selection includes prereleases when available. Opt-in idle installation applies verified updates when no job is active. Back up before a rollback. Older builds may not recognise newer data.
 
-1. **Add links** - Paste supported yt-dlp video links or import local files and press Enter (or click **Add**).
-2. **Choose what to do** - Select **YouTube**, **TikTok**, **YouTube + TikTok**, or **Process only**. Set part length, vertical 9:16, speed, gap between jobs, and auto-delete.
-3. **Optional details** - Set a title, hashtags, and YouTube visibility (Public, Unlisted, Private).
-4. Press **Start**.
-
-On the first upload, a browser window opens. Sign in to TikTok or Google once. The app remembers the session by using a separate browser profile. **The app never stores your password.**
-
-Use **Pause** to pause between steps, and **Stop** to cancel the current job. History shows all finished jobs. **Export to TXT** saves a copy.
-
-## Follow channels
-
-Open **Channels** and enter a YouTube channel URL, `@handle`, a YouTube channel's `/shorts` tab or a TikTok profile URL. Choose newest or random unseen from up to 100 recent entries. Separate YouTube video and Shorts feeds can be followed. History and the manual queue exclude previously seen videos.
-
-Select an interval and destination, then **Follow and schedule**. Processing only is the default. Uploads use your signed-in browser sessions. Only repost material you have permission to use. Queue processing options, hashtags, YouTube visibility and templates such as `Highlights · {title}` are saved when following. A fixed title applies to one manual batch. Unfollow and add again to change settings.
-
-Keep the app running. Select **Run now** for an immediate check. Missed intervals result in a single check. Failed or interrupted jobs pause that schedule. Check the destination before resuming to avoid duplicate posts. Feed availability depends on the source site and yt-dlp support.
-
-Shorts and TikTok links stay whole. Square or vertical clips up to three minutes also stay in one piece. The fit and speed controls still apply.
-
-## Updates
-
-Open **Settings** and click **Check for updates**. The app also checks when it starts. If a new version is ready, click **Download and install**. The installer runs silently and the app starts again. To turn off the startup check, switch off **Check automatically**. Portable copies download the new ZIP to your Downloads folder.
-
-## Features
-
-- Upload to **YouTube** (YouTube Studio), **TikTok**, or both
-- Fast downloads: MP4 streams, parallel fragments, retries, no slow re-encode
-- Split videos into TikTok/Shorts-ready parts
-- Optional 9:16 vertical fit and 1.25x speed
-- Pause, stop, and queue recovery
-- History with text export
-- Self-updater: checks GitHub at startup and installs new versions
-- Clean dark UI with a solid background, clear controls, and smooth animations
-- Dialog titles, text, and status lines always match the action
-- No stored passwords, keys, or tokens
+Use **Settings → Uninstall**, select any data you want removed and type `UNINSTALL`. The Windows Apps uninstaller also allows selective removal. Backups, exported reports and originals outside the app folder are separate.
 
 ## Build from source
 
@@ -103,10 +59,10 @@ pip install -r requirements.txt
 python main.py
 ```
 
-The Python command starts the standalone advanced editor. To build the native desktop, follow the Windows release workflow with the .NET 8 SDK, Windows SDK and Inno Setup. The workflow bundles the engine, Windows App SDK and .NET runtime.
+The Python command starts the legacy development UI. The Windows release uses native WinUI 3 for the main app and its dialogs. The worker still uses Qt internally. To build the native desktop, follow the Windows release workflow with the .NET 8 SDK, Windows SDK and Inno Setup. The workflow bundles the engine, Windows App SDK and .NET runtime.
 
 FFmpeg must be in `bin\` or in `PATH` for development runs.
-The Windows release workflow runs tests, builds the installer and portable files, then publishes them with matching source and checksums. It runs when release notes change on main or by manual dispatch.
+The Windows release workflow runs tests, builds the offline installer, then publishes them with matching source and checksums. It runs when release notes change on main or by manual dispatch.
 
 ## Project layout
 
@@ -116,7 +72,7 @@ gui/bridge.py              Desktop worker adapter
 modules/planner.py         Calendar and daily limits
 modules/insights.py        Authorised API metrics
 main.py                    Video worker entry point
-gui/app.py                 PySide6 UI
+gui/app.py                 Worker pipeline and legacy development UI
 modules/downloader.py      Supported URL downloads (yt-dlp)
 modules/processor.py       FFmpeg splitting and 9:16 fit
 modules/youtube_uploader.py  YouTube upload (Selenium)

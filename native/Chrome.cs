@@ -89,6 +89,10 @@ internal sealed partial class Shell
             AppWindow.TitleBar.ButtonBackgroundColor=Microsoft.UI.Colors.Transparent;
             AppWindow.TitleBar.ButtonInactiveBackgroundColor=Microsoft.UI.Colors.Transparent;
         }
+        frame.SizeChanged+=(_,e)=>{
+            find.Width=e.NewSize.Width<800?150:245;
+            controls.Visibility=e.NewSize.Width<600?Visibility.Collapsed:Visibility.Visible;
+        };
         motion.Tick+=(_,_)=>Step();
         dismiss.Tick+=(_,_)=>{dismiss.Stop();info.IsOpen=false;};
         if(File.Exists(Path.Combine(Home,"accent.txt")))ApplyAccent(File.ReadAllText(Path.Combine(Home,"accent.txt")));
@@ -105,7 +109,7 @@ internal sealed partial class Shell
         if(data!=null)Render(true);
     }
     void Animate(ScrollViewer viewer,bool enabled){
-        counters.Remove("unused");
+
         entering=null;
         if(enabled && !reduced){
             translate=new TranslateTransform{Y=12};viewer.RenderTransform=translate;
@@ -182,6 +186,9 @@ internal sealed partial class Shell
         miniText.Text=Short(S("status"));miniProgress.Value=int.TryParse(S("percent").TrimEnd('%'),out int n)?n:0;
         SetThreadExecutionState(Bool("busy")&&Option("awake")?0x80000001u:0x80000000u);
         TaskProgress(Bool("busy"),n);
+        if(old!=null && data["free"].GetValue<double>()<Math.Max(2,data["forecast"].GetValue<double>()) &&
+             old["free"].GetValue<double>()>=Math.Max(2,old["forecast"].GetValue<double>()))
+            Notice("Low storage. Free space before starting a batch.");
         if(old==null){
             CheckConditions();
             if(data["free"].GetValue<double>()<Math.Max(2,data["forecast"].GetValue<double>()))Notice("Low storage. Free space before starting a batch.");

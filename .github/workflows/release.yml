@@ -6,10 +6,13 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency: windows-release
+concurrency:
+  group: windows-release
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,15 +48,29 @@ jobs:
           if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
           & $iscc "/DMyAppVersion=$v" "installer\AutoPostEngine.iss"
           if ($LASTEXITCODE -ne 0) { throw "Installer failed" }
+      - name: Build offline setup
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
           python installer/package.py
           if ($LASTEXITCODE -ne 0) { throw "Online installer compilation failed" }
-          $test = Start-Process -FilePath "dist/AutoPostEngine-$v-TestSetup.exe" -ArgumentList "/VERYSILENT" -Wait -PassThru
+      - name: Verify installation and progress layout
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          $test = Start-Process -FilePath "dist/AutoPostEngine-$v-TestSetup.exe" -ArgumentList "/VERYSILENT" -PassThru
+          if (!$test.WaitForExit(120000)) {
+            Get-Content dist/test-error.txt -ErrorAction SilentlyContinue
+            Get-Content dist/test-steps.txt -ErrorAction SilentlyContinue
+            throw "Installer timed out"
+          }
           if ($test.ExitCode -ne 0) { Get-Content dist/test-error.txt -ErrorAction SilentlyContinue; throw "Installer smoke test failed: $($test.ExitCode)" }
           Remove-Item "dist/AutoPostEngine-$v-TestSetup.exe"
           foreach ($file in @('AutoPostEngine.exe','Engine.exe','bin/ffmpeg.exe','bin/ffprobe.exe')) {
             if ((Get-FileHash "dist/smoke/$file").Hash -ne (Get-FileHash "dist/AutoPostEngine/$file").Hash) { throw "Wrong file: $file" }
           }
           Get-Item "dist/AutoPostEngine-$v-Setup.exe" | ForEach-Object { Write-Host "Setup bytes $($_.Length)" }
+      - name: Launch WinUI pages
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
           $env:QT_QPA_PLATFORM = "offscreen"
           $process = Start-Process -FilePath "dist/smoke/AutoPostEngine.exe" -ArgumentList "--smoke-test" -PassThru
           if (!$process.WaitForExit(60000) -or $process.ExitCode -ne 0 -or !(Test-Path dist/smoke/smoke-ok)) {
@@ -61,7 +78,11 @@ jobs:
             Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-3)} -ErrorAction SilentlyContinue | Where-Object Message -match 'AutoPostEngine|Engine.exe' | Select-Object -First 4 -ExpandProperty Message
             throw "Packaged app could not open all seven native screens"
           }
-          $remove = Start-Process -FilePath "dist/smoke/unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+      - name: Verify uninstall and preserved data
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          $remove = Start-Process -FilePath "dist/smoke/unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -PassThru
+          if (!$remove.WaitForExit(90000)) { throw "Uninstaller timed out" }
           if ($remove.ExitCode -ne 0 -or (Test-Path dist/smoke/AutoPostEngine.exe) -or !(Test-Path dist/smoke/calendar.db)) { throw "Uninstall or data retention check failed" }
           Move-Item "dist/AutoPostEngine-$v-Setup.exe" dist/Setup.exe
           git archive --format=zip --prefix=Auto-Post-Engine/ -o dist/source.zip HEAD

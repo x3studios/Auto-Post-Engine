@@ -62,7 +62,7 @@ internal sealed partial class Shell
     static Border Empty(string icon,string title,string detail)=>Tile(Column(
         new FontIcon{Glyph=icon,FontSize=38,Margin=new Thickness(12)},Text(title,17,true),Text(detail,13)));
     async void Accounts(){
-        if(data==null||Bool("busy")){Notice("Finish the active batch before changing accounts.");return;}
+        if(data==null||Bool("busy")||dialog){Notice("Finish the active batch before changing accounts.");return;}
         var browser=Pick("Browser",S("browser"),"Auto","Edge","Chrome","Brave");
         var profile=Profile();var target=Pick("Default destination",Label(S("target")),"Process only","YouTube","TikTok","YouTube + TikTok");
         var visibility=VisibilityPick();
@@ -78,6 +78,7 @@ internal sealed partial class Shell
         timer.Tick+=(_,_)=>{
             bool waiting=data["login"]!=null;
             browser.IsEnabled=profile.IsEnabled=buttons.IsHitTestVisible=!waiting;
+            foreach(Button b in buttons.Children)b.IsEnabled=!waiting;
             cancel.Visibility=waiting?Visibility.Visible:Visibility.Collapsed;
             statusLine.Text=waiting?"Waiting for the browser…":S("notice");
         };
@@ -107,7 +108,7 @@ internal sealed partial class Shell
           "Channels · Follow a profile to review unseen videos. Enable automatic posting only for videos you are authorised to publish.",
           "Hashtags · Edit hashtags.txt in Settings. Choose the number of tags to sample for each video. Use {title} to keep the original name.",
           "Analytics · Set APE_YOUTUBE_API_KEY or APE_TIKTOK_TOKEN in your user environment and restart. TikTok needs video.list and user.info.stats for follower counts.",
-          "Automation · Enable Advanced in Settings for quiet hours, watch folders and monthly maintenance. Keep the app or its tray worker running.",
+          "Automation · Enable Advanced in Settings for quiet hours, watch folders and maintenance. Keep the app or its tray worker running.",
           "Updates · Use Settings to check releases, repair the installed files or roll back. Back up your settings before downgrading.",
           "Playback · Hover local videos for a silent preview. Choose Play for controls. Remote links load thumbnails on request."};
         var input=Input("Search help",query);var results=Column();

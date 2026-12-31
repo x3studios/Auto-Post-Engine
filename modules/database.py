@@ -29,6 +29,9 @@ class HistoryManager:
                     file_path TEXT,
                     platform TEXT DEFAULT '')"""
             )
+            conn.execute("""CREATE TABLE IF NOT EXISTS post_attempts(
+                source TEXT,target TEXT,slot TEXT,part INTEGER,state TEXT,stamp TEXT,
+                PRIMARY KEY(source,target,slot,part))""")
             cols = [row[1] for row in conn.execute("PRAGMA table_info(posted_videos)")]
             if "platform" not in cols:
                 conn.execute("ALTER TABLE posted_videos ADD COLUMN platform TEXT DEFAULT ''")
@@ -36,6 +39,25 @@ class HistoryManager:
             if "fingerprint" not in cols:
                 conn.execute("ALTER TABLE posted_videos ADD COLUMN fingerprint TEXT DEFAULT ''")
             conn.execute("CREATE INDEX IF NOT EXISTS media_hash ON posted_videos(fingerprint)")
+
+    def claim(self, source, target, slot, part):
+        """Persist before invoking the uploader. A crash must leave a reviewable hold."""
+        with closing(self._connect()) as conn, conn:
+            cursor=conn.execute("INSERT OR IGNORE INTO post_attempts VALUES (?,?,?,?,?,datetime('now'))",
+                                (source,target,slot,part,"Review"))
+            if cursor.rowcount: return "New"
+            return conn.execute("SELECT state FROM post_attempts WHERE source=? AND target=? AND slot=? AND part=?",
+                                (source,target,slot,part)).fetchone()[0]
+
+    def settle(self, source, target, slot, part, posted):
+        with closing(self._connect()) as conn, conn:
+            statement="UPDATE post_attempts SET state='Posted'" if posted else "DELETE FROM post_attempts"
+            conn.execute(statement+" WHERE source=? AND target=? AND slot=? AND part=? AND state='Review'",
+                         (source,target,slot,part))
+
+    def holds(self):
+        with closing(self._connect()) as conn:
+            return conn.execute("SELECT source,target,slot,part FROM post_attempts WHERE state='Review' ORDER BY stamp").fetchall()
 
     def posted_to(self,url,platform):
         with closing(self._connect()) as conn:
