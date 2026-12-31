@@ -74,7 +74,7 @@ internal sealed partial class Shell
         new[]{"Account setup","Check for updates","Exit app","Uninstall"}
     };
     static readonly Dictionary<string,int> targets=new(){
-        ["Paste a video link"]=1,["Destination"]=1,["Account slot"]=1,
+        ["Paste a video link"]=1,
         ["Follow a channel"]=2,["Review inbox"]=2,["Check every (hours)"]=2,
         ["Posting window"]=3,["Random delay (minutes)"]=3,["Local time"]=3,["Schedule post"]=3
     };

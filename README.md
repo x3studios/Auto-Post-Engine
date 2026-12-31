@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![Version](https://img.shields.io/badge/version-v0.4.3-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-v0.4.8-blue?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64-0078D4?style=for-the-badge&logo=windows11&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 
@@ -30,10 +30,10 @@ Under **Settings → Windows integration**, enable the features you want. Window
 
 ## Get started
 
-1. In **Accounts**, choose a browser and slot. Sign in through the compact provider window and wait for verification. Reopen Accounts whenever needed. The browser profile keeps the session. The app does not ask for your password.
+1. In **Connect accounts**, choose YouTube, TikTok or both. Reopen **Accounts** later to connect another slot. Sign in through the compact provider window and wait for verification. Reopen Accounts whenever needed. The browser profile keeps the session. The app does not ask for your password.
 2. In **Queue**, paste links supported by yt-dlp or select local videos. Hover a local file for a silent preview or choose **Play**. Windows media playback depends on installed codecs.
 3. Select videos with Ctrl or Shift to edit titles, descriptions and hashtags together. Use `{title}` to retain the original title and `{part}` for part labels. A split video gets labels such as Part 1/3. Shorts, TikToks and square or portrait clips up to three minutes stay whole.
-4. Verify the destination and account. YouTube defaults to Public. Change it in **Settings → Video defaults** before scheduling or starting a batch. Changing visibility also updates channel rules. **Process only** is the initial default. Uploads require appropriate permissions to publish the source material.
+4. Verify the destination and account. YouTube defaults to Public. Change it in **Settings → Video defaults** before scheduling or starting a batch. Changing visibility also updates channel rules. Queue uses the verified services for the active slot and browser. With no connections it processes locally. With both connected it posts to both. Uploads require appropriate permissions to publish the source material.
 5. Use **Settings** to sample hashtags from hashtags.txt, edit your theme or enable additional automation controls. Optional clipboard detection looks for HTTPS links and waits for your approval before adding them.
 
 If a job is interrupted, check the posting destination before resuming. The app restores the manual queue for review. Downloads support partial files where the server allows them. Retries apply to downloads. An uncertain publish is held for review to avoid duplicates.
@@ -106,6 +106,10 @@ installer/                 Inno Setup script
 ## Disclaimer
 
 Use this tool only for content you own or have permission to use, and follow the terms of service of YouTube and TikTok.
+
+## Icons
+
+[Fluency icons by Icons8](https://icons8.com/icons/fluency) are provided under the [Icons8 license](https://icons8.com/license), separately from the source code.
 
 ## License
 

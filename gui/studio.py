@@ -112,6 +112,12 @@ class Studio:
                 name,slot,browser=self.session
                 self.session=None
                 self.record(name,slot,browser,not job.exception())
+                if not job.exception():
+                    from gui.app import set_combo_value
+                    set_combo_value(self.w.profile,slot)
+                    set_combo_value(self.w.browser_combo,browser)
+                    self.w.setup_complete=True
+                    self.w._save_config()
                 self.notice='Sign-in verified.' if not job.exception() else 'Sign-in failed. Check the browser and retry.'
                 continue
             if job.exception():
@@ -316,7 +322,7 @@ class Studio:
             return True
         if action=='queuePrefs':
             if not w._busy:
-                for key,control in [('profile',w.profile),('target',w.platform_combo)]:
+                for key,control in [('profile',w.profile),('browser',w.browser_combo)]:
                     set_combo_value(control,args[key])
                 w._save_config()
             return True
@@ -353,7 +359,7 @@ class Studio:
                 self.submit('login',login,getattr(w,value),args['profile'],args['browser'],args.get('popup'))
                 self.notice='Complete sign-in in the small window.'
             elif action=='setup':
-                for k,control in [('browser',w.browser_combo),('profile',w.profile),('target',w.platform_combo)]:
+                for k,control in [('browser',w.browser_combo),('profile',w.profile)]:
                     set_combo_value(control,args[k])
                 w.setup_complete=True
                 w._save_config()

@@ -15,9 +15,10 @@
     <PublishTrimmed>false</PublishTrimmed>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\installer\icon.ico</ApplicationIcon>
-    <Version>0.4.3</Version>
+    <Version>0.4.8</Version>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="Fluency/*.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.7.250606001" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.3916" />
   </ItemGroup>

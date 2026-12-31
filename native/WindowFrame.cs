@@ -30,7 +30,11 @@ internal sealed class WindowFrame
         window.Title=label.Text=title;
         window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory,"app.ico"));
         Root.RequestedTheme=theme;
-        Root.Style=Style("WindowSurface");
+        if(Microsoft.UI.Composition.SystemBackdrops.DesktopAcrylicController.IsSupported())
+            window.SystemBackdrop=new DesktopAcrylicBackdrop();
+        else if(Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
+            window.SystemBackdrop=new MicaBackdrop();
+        else Root.Style=Style("WindowSurface");
         Root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         Root.RowDefinitions.Add(new RowDefinition());
         var drag=new Grid{ColumnSpacing=12,Background=new SolidColorBrush(Colors.Transparent)};

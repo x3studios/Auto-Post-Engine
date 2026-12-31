@@ -37,6 +37,7 @@ def preview(source, output):
 
 
 from gui.studio import Studio
+from modules.destinations import destination
 from modules.automation import choose_date
 from modules import maintenance
 class Bridge(Studio):
@@ -171,6 +172,11 @@ class Bridge(Studio):
             w.url_input.setText(value)
             w._add_to_queue()
         elif action=='run':
+            slot=w.profile.currentData()
+            current=destination(self.plan.get('accounts',{}),slot,w.browser_combo.currentData())
+            if value!=current or args['profile']!=slot:
+                self.notice='Accounts changed. Check the destination and start again.'
+                return
             if self.hold() or (value!='none' and self.blocked()):
                 self.notice='Waiting for quiet hours or download restrictions to end.'
                 return
@@ -245,12 +251,13 @@ class Bridge(Studio):
         metrics=self.plan.get('metrics',[])
         events=list(self.plan.db.execute('SELECT stamp,status,detail FROM events ORDER BY id DESC LIMIT 100'))
         week=[str(dt.date.today()-dt.timedelta(days=n)) for n in range(6,-1,-1)]
+        accounts=self.plan.get("accounts",{})
         state=dict(average=round(sum(samples)/len(samples)) if samples else 0,week={day:sum(r[2].startswith(day) and r[4]=='Posted' for r in history) for day in week},
                    details={s:self.details[s] for s in queue if s in self.details},queue=queue,images={s:self.images[s] for s in queue+recent if s in self.images},
                    busy=w._busy,paused=w.paused,status=w.status_text.text(),percent=w.live_pct.text(),
                    history=history[:200],events=events,posted=sum(r[4]=='Posted' for r in history),
                    failed=self.plan.db.execute("SELECT count(*) FROM events WHERE status='Failed'").fetchone()[0],
-                   accounts=self.plan.get('accounts',{}),restore=self.restore,toast=self.toast,
+                   accounts=accounts,restore=self.restore,toast=self.toast,
                    jobs=self.plan.entries(),youtube=self.plan.get('youtube',3),tiktok=self.plan.get('tiktok',3),
                    feeds=[dict(details=self.plan.get('profile:'+f['url'],{}),rule=f,url=f['url'],enabled=f['enabled'],target=f['platform'],mode=f['mode'],
                           due=dt.datetime.fromtimestamp(f['due']).strftime('%Y-%m-%d %H:%M')) for f in w.channels],
@@ -259,7 +266,7 @@ class Bridge(Studio):
                    notify=w.notifications.isChecked(),tray=w.background.isChecked(),hasTray=bool(w.tray),
                    update=w.auto_update_toggle.isChecked(),notice=self.notice,
                    profile=w.profile.currentData(),visibility=w.visibility_combo.currentData(),
-                   target=w.platform_combo.currentData())
+                   target=destination(accounts,w.profile.currentData(),w.browser_combo.currentData()))
         state.update(self.extra_state())
         data=json.dumps(state)
         if data!=self.previous:

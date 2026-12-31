@@ -64,12 +64,15 @@ internal sealed partial class Shell
     async void Accounts(){
         if(data==null||Bool("busy")||dialog){Notice("Finish the active batch before changing accounts.");return;}
         var browser=Pick("Browser",S("browser"),"Auto","Edge","Chrome","Brave");
-        var profile=Profile();var target=Pick("Default destination",Label(S("target")),"Process only","YouTube","TikTok","YouTube + TikTok");
-        var feedback=Text("Choose a service to sign in. The window closes automatically after verification.");
-        var controls=Column(feedback,Split(browser,profile));
+        bool first=Bool("first");
+        var profile=Profile();
+        if(first)profile.SelectedIndex=0;
+        var feedback=Text("Choose a service to sign in. The window closes after verification. Connect both to post to both.");
+        var controls=Column(feedback);
+        if(!first)controls.Children.Add(Split(profile,browser));
         var buttons=Row();
         foreach(string service in new[]{"youtube","tiktok"}){
-            buttons.Children.Add(Btn(service=="youtube"?"YouTube · Google":"TikTok",()=>{
+            buttons.Children.Add(Btn(service=="youtube"?"YouTube":"TikTok",()=>{
                 var area=Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id,Microsoft.UI.Windowing.DisplayAreaFallback.Primary).WorkArea;
                 var pos=AppWindow.Position;
                 var size=AppWindow.Size;
@@ -93,12 +96,9 @@ internal sealed partial class Shell
         };
         timer.Start();
         controls.Children.Add(buttons);controls.Children.Add(cancel);controls.Children.Add(statusLine);
-        controls.Children.Add(target);
-        controls.Children.Add(Text("Start with Queue for individual videos or Channels for recurring checks. Review posts in Calendar before leaving the app in the tray.",13));
-        bool save=await Ask("Connect accounts",controls,"Save preferences","Later");
+        bool save=await Ask(first?"Connect accounts":"Manage accounts",controls,"Done",first?"Later":"Cancel");
         timer.Stop();
-        if(save)Send("setup","",new{profile=Value(profile),browser=Value(browser),visibility=S("visibility"),
-            target=new[]{"none","youtube","tiktok","both"}[target.SelectedIndex]});
+        if(save||first)Send("setup","",new{profile=Value(profile),browser=Value(browser)});
     }
     async void Changes(){
         var dir=Path.Combine(Home,"releases");
@@ -106,13 +106,13 @@ internal sealed partial class Shell
         var notes=Column();
         foreach(var file in Directory.GetFiles(dir,"v*.md").OrderByDescending(x=>x))
             notes.Children.Add(new Expander{Header=Path.GetFileNameWithoutExtension(file),
-                HorizontalAlignment=HorizontalAlignment.Stretch,IsExpanded=file.EndsWith("v0.4.3.md"),
+                HorizontalAlignment=HorizontalAlignment.Stretch,IsExpanded=file.EndsWith("v0.4.8.md"),
                 Content=Text(File.ReadAllText(file).Replace("**","").Replace("## ",""))});
         await Ask("What’s new",notes,"","Close");
     }
     async void Help(string query=""){
         string[] tips={"Queue · Paste links or choose local files. Use Ctrl or Shift to select videos, then edit their details together.",
-          "Accounts · Choose a browser and account slot. Sign in directly on the platform. Processing only never uploads.",
+          "Accounts · Connect YouTube or TikTok. Reopen Accounts to add another slot. Sign in directly on the platform. Processing only never uploads.",
           "Calendar · Choose a future date, local time and platform. Drag a pending post to change its day. Review interrupted jobs before re-adding.",
           "Channels · Follow a profile to review unseen videos. Enable automatic posting only for videos you are authorised to publish.",
           "Hashtags · Edit hashtags.txt in Settings. Choose the number of tags to sample for each video. Use {title} to keep the original name.",

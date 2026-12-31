@@ -97,12 +97,13 @@ internal sealed partial class Shell
         {
             string slot=kv.Key.Split('·').ElementAtOrDefault(1)?.Trim()??"default" ;
             var portrait=new PersonPicture{DisplayName=kv.Key,Width=36,Height=36};
-            var use=Btn(slot==S("profile")?"Selected":"Use slot",()=>Send("queuePrefs","",new{profile=slot,target=S("target"),visibility=S("visibility")}));
-            use.IsEnabled=!Bool("busy")&&slot!=S("profile");
+            bool active=slot==S("profile")&&kv.Key.Split('·').Last().Trim()==S("browser");
+            var use=Btn(active?"Selected":"Use slot",()=>Send("queuePrefs","",new{profile=slot,browser=kv.Key.Split('·').Last().Trim()}));
+            use.IsEnabled=!Bool("busy")&&!active;
             accounts.Children.Add(Row(portrait,Column(Accent(kv.Key),Text("Verified   ·   "+kv.Value,13),use)));
         }
         if(data["accounts"].AsObject().Count==0)accounts.Children.Add(Text("No verified sign-ins yet."));
-        accounts.Children.Add(Btn("Verify accounts",Accounts));
+        accounts.Children.Add(Btn("Manage accounts",Accounts));
         cards["Coming up"]=Adaptive(Tile(next),Tile(accounts));
         var recent=Column(Text("Recent activity",18,true));
         foreach(var e in Items("events").Take(3))recent.Children.Add(Text(e[0]+"   ·   "+e[1]+"   ·   "+e[2]));
@@ -122,19 +123,11 @@ internal sealed partial class Shell
     void QueuePage(StackPanel panel){
         var input=new TextBox{PlaceholderText="Paste a video link",Text=draft};
         input.TextChanged+=(_,_)=>draft=input.Text;
-        var profile=Profile();
-        var destination=Pick("Destination",Label(S("target")),"Process only","YouTube","TikTok","YouTube + TikTok");
-        var options=Adaptive(destination,profile);
-        foreach(var item in new[]{destination,profile})item.IsEnabled=!Bool("busy");
-        foreach(var choice in new[]{destination,profile})choice.SelectionChanged+=(_,_)=>{
-            if(destination.SelectedIndex>=0&&profile.SelectedIndex>=0)
-                Send("queuePrefs","",new{target=new[]{"none","youtube","tiktok","both"}[destination.SelectedIndex],
-                    profile=Value(profile),visibility=S("visibility")});
-        };
+        var destination=S("target");
+        var options=Row(Text("Destination",13),Text(Label(destination),14,true),Btn("Accounts",Accounts));
         var actions=Bool("busy")?Row(Btn(Bool("paused")?"Resume":"Pause",()=>Send("pause"),true),
             Btn("Stop",()=>Send("stop")),Btn("View activity",async ()=>await Ask("Activity",Text(S("activity")),"","Close"))):
-            Row(Btn("Start batch",()=>Send("run",new[]{"none","youtube","tiktok","both"}[destination.SelectedIndex],
-                new{profile=Value(profile),visibility=S("visibility")}),true),
+            Row(Btn("Start batch",()=>Send("run",destination,new{profile=S("profile")}),true),
                 Btn("Video & post options",Video));
         panel.Children.Add(Tile(Column(input,Row(Btn("Add link",()=>{Send("add",input.Text);input.Text="";}),
             Btn("Choose files…",Files)),options,actions)));
@@ -312,7 +305,8 @@ internal sealed partial class Shell
         updateStatus.Text=S("updateText");
         var updateLine=Text(S("updateText"));
         updateStatus=updateLine;
-        var tools=Column(Text("Auto Post Engine   ·   0.4.3",17,true),
+        var tools=Column(Text("Auto Post Engine   ·   0.4.8",17,true),
+            new HyperlinkButton{Content="Fluency icons by Icons8",NavigateUri=new Uri("https://icons8.com/")},
             Row(Btn("Account setup",Accounts),Btn("Check for updates",()=>Send("check")),Btn("What’s new",Changes)),updateLine);
         if(data["offer"].AsObject().Count>0)tools.Children.Add(Btn("Download and install",async ()=>{
             if(await Ask("Install release?",Text("The verified installer will run when idle. Back up before downgrading."),"Continue"))Send("install");

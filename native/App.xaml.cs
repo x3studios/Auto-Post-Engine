@@ -85,7 +85,7 @@ internal sealed partial class Shell : Window
         Grid.SetRow(section,1); body.Children.Add(section);
         Grid.SetRow(status,2); body.Children.Add(status);
         BuildChrome(body);
-        Skeleton();
+        ShowLogo();
         StartDesktop();
     }
     void StartEngine(){
@@ -174,7 +174,7 @@ internal sealed partial class Shell : Window
             clock.Stop();
             if(engine.ExitCode!=0 || data==null){
                 if(smoke) Environment.Exit(2);
-                quitting=true;
+                HideLogo();quitting=true;
                 Notice("The video engine stopped. Close the app and reopen it to recover.");
                 return;
             }
@@ -191,7 +191,7 @@ internal sealed partial class Shell : Window
             if(File.Exists(Wake)){File.Delete(Wake);ShowHome();}
             string file=Path.Combine(root,"state.json");
             if(!File.Exists(file)){
-                if((DateTime.UtcNow-started).TotalSeconds>25)Notice("Still starting the video engine…");
+                if((DateTime.UtcNow-started).TotalSeconds>25){HideLogo();Notice("Still starting the video engine…");}
                 return;
             }
             var modified=File.GetLastWriteTimeUtc(file);
@@ -205,12 +205,26 @@ internal sealed partial class Shell : Window
             if(raw==last)return;
             last=raw;
             var old=data;
-            data=JsonNode.Parse(raw);
+            var snapshot=JsonNode.Parse(raw);
+            if(old==null&&logo!=null){
+                reading=true;
+                try{
+                    if(!reduced&&!hidden){
+                        var fade=new DoubleAnimation{From=1,To=0,Duration=new Duration(TimeSpan.FromMilliseconds(200))};
+                        Storyboard.SetTarget(fade,logo);Storyboard.SetTargetProperty(fade,"Opacity");
+                        var storyboard=new Storyboard();storyboard.Children.Add(fade);storyboard.Begin();
+                        await System.Threading.Tasks.Task.Delay(220);
+                    }
+                    HideLogo();
+                }finally{reading=false;}
+                if(quitting)return;
+            }
+            data=snapshot;
             if(!smoke){
                 if(old==null){
                     var args=Environment.GetCommandLineArgs().Skip(1).ToArray();
                     if(args.Length==2)Launch(args);
-                    else if(!hidden&&On("mini")&&!Bool("first")&&File.Exists(Path.Combine(Home,"last-version.txt"))&&File.ReadAllText(Path.Combine(Home,"last-version.txt"))=="0.4.3")Mini();
+                    else if(!hidden&&On("mini")&&!Bool("first")&&File.Exists(Path.Combine(Home,"last-version.txt"))&&File.ReadAllText(Path.Combine(Home,"last-version.txt"))=="0.4.8")Mini();
                 }
                 DesktopState();UpdateChrome(old);
             }
@@ -276,28 +290,35 @@ internal sealed partial class Shell : Window
                 if(page!="Calendar"||Locate(host,"Posting window")==null)throw new Exception("Calendar control missing");
                 RunCommand("Windows Hello on launch");nav.UpdateLayout();
                 if(!sections["Windows integration"].IsExpanded)throw new Exception("Settings search failed");
-                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.4.3");
+                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.4.8");
                 Quit();clock.Start();return;
             }
             string keys=page switch{
-                "Queue"=>"queue busy paused edits pins playlists removed",
+                "Queue"=>"accounts browser profile target queue busy paused edits pins playlists removed",
                 "Calendar"=>"jobs profile", "Settings"=>"visibility tray notify update youtube tiktok options offer versions",
                 "Analytics"=>"metrics refreshed events posted failed audience","History"=>"events history holds",
-                "Channels"=>"feeds pending",_=>"jobs feeds accounts history events holds queue busy paused posted failed images active profile"};
+                "Channels"=>"feeds pending",_=>"jobs feeds accounts browser profile history events holds queue busy paused posted failed images active profile"};
             if(old!=null&&page=="Queue")RefreshPreviews(old);
             if(old==null || keys.Split(' ').Any(k=>!JsonNode.DeepEquals(old[k],data[k])))Render(old==null);
         }catch(IOException){}
     }
-    void Skeleton(){
-        var panel=Column(Text("Opening your workspace",25));
-        foreach(int h in new[]{110,86,148,148}) panel.Children.Add(Tile(new Grid{Height=h}));
-        if(reduced){host.Children.Add(panel);return;}
-        var animation=new DoubleAnimation{From=.55,To=1,Duration=new Duration(TimeSpan.FromMilliseconds(740)),
-            AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever};
-        Storyboard.SetTarget(animation,panel);Storyboard.SetTargetProperty(animation,"Opacity");
-        var story=new Storyboard();story.Children.Add(animation);host.Children.Add(panel);
-        panel.Loaded+=(_,_)=>story.Begin();
-        panel.Unloaded+=(_,_)=>story.Stop();
+    Image logo;
+    void ShowLogo(){
+        if(hidden)return;
+        nav.Opacity=chrome.Commands.Opacity=0;
+        nav.IsHitTestVisible=chrome.Commands.IsHitTestVisible=false;
+        logo=new Image{Width=96,Height=96,HorizontalAlignment=HorizontalAlignment.Center,
+            VerticalAlignment=VerticalAlignment.Center,
+            Source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(Home,"icon.png")))};
+        Grid.SetRowSpan(logo,2);
+        chrome.Root.Children.Add(logo);
+    }
+    void HideLogo(){
+        if(logo==null)return;
+        chrome.Root.Children.Remove(logo);logo=null;
+        nav.IsHitTestVisible=chrome.Commands.IsHitTestVisible=true;
+        nav.Opacity=chrome.Commands.Opacity=1;
+        Reveal(nav);Reveal(chrome.Commands);
     }
     readonly TextBlock heading=Text("",27,true),crumb=Text("",17);
     void Render(bool animate){
