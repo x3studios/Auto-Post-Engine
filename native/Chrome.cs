@@ -5,6 +5,9 @@ using System.Diagnostics;
 using System.Collections.Generic;
 using System.Text.Json.Nodes;
 using System.Runtime.InteropServices;
+using System.Numerics;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -26,9 +29,15 @@ internal sealed partial class Shell
     SizeInt32 savedSize;
     bool maximized;
     readonly TextBlock miniHeading=Text("Ready",16,true),miniPct=Accent("",15),miniEta=Text("",12);
-    readonly Grid rail=new(){Width=224,HorizontalAlignment=HorizontalAlignment.Left};
+    readonly Grid rail=new(){Width=Wide,HorizontalAlignment=HorizontalAlignment.Left};
     readonly List<Button> entries=new();
-    readonly DispatcherTimer motion=new(){Interval=TimeSpan.FromMilliseconds(16)};
+    readonly Stopwatch counterTime=new();
+    readonly Dictionary<string,double> starts=new();
+    bool counting;
+    InsetClip railMask;
+    int railGeneration;
+    Grid workspace;
+    const int Wide=224,Narrow=58;
     readonly DispatcherTimer dismiss=new(){Interval=TimeSpan.FromSeconds(7)};
     readonly Dictionary<string,double> counts=new();
     readonly Dictionary<string,(TextBlock label,int goal)> counters=new();
@@ -36,11 +45,11 @@ internal sealed partial class Shell
     readonly TextBlock miniText=Text("",15,true);
     readonly ProgressBar miniProgress=new(){Minimum=0,Maximum=100};
     readonly Grid compact=new(){Padding=new Thickness(16),Visibility=Visibility.Collapsed};
-    double goal=224;
+    int goal=Wide;
     bool detached,mini,reduced,dialog,guardShown;
-    ScrollViewer entering;
+
     string condition="",lastClipboard="";
-    TranslateTransform translate;
+
     [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
     bool Advanced=>data["options"]["advanced"].GetValue<bool>();
     bool Option(string key)=>data["options"][key].GetValue<bool>();
@@ -68,10 +77,18 @@ internal sealed partial class Shell
             else if(query=="What’s new")Changes();else Help(query=="Help"?"":query);
             Search(false);
         };
-        var split=Split(rail,body);
-        split.ColumnSpacing=0;split.ColumnDefinitions[0].Width=GridLength.Auto;
+        // Layout changes once per toggle. A single compositor clip drives both
+        // the rail reveal and content position, including mid-flight reversals.
+        var split=new Grid();
+        workspace=body;
+        body.Margin=new Thickness(Wide,0,0,0);
+        body.Background=new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        split.Children.Add(rail);split.Children.Add(body);
+        var visual=ElementCompositionPreview.GetElementVisual(rail);
+        railMask=visual.Compositor.CreateInsetClip();
+        visual.Clip=railMask;
         var list=Column();list.Spacing=4;list.Margin=new Thickness(8,8,8,10);
-        rail.Children.Add(new ScrollViewer{Content=list,HorizontalScrollMode=ScrollMode.Disabled,
+        rail.Children.Add(new ScrollViewer{HorizontalAlignment=HorizontalAlignment.Left,Width=Wide,Content=list,HorizontalScrollMode=ScrollMode.Disabled,
             HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
         void Entry(string icon,string text,Action click){
             var button=Btn("",click);
@@ -87,16 +104,16 @@ internal sealed partial class Shell
             var item=new Grid();item.Children.Add(button);item.Children.Add(indicator);
             list.Children.Add(item);entries.Add(button);indicators.Add(indicator);
         }
-        Entry("\uE700","Navigation",()=>{goal=goal>100?58:224;motion.Start();});
+        Entry("\uE700","Navigation",()=>SetRail(goal==Wide?Narrow:Wide));
         for(int i=0;i<names.Length;i++){int index=i;Entry(icons[i],names[i],()=>Go(index));}
         Entry("\uE77B","Accounts",()=>{if(data!=null) Accounts();});
         nav.Children.Add(split);nav.Children.Add(compact);
         nav.SizeChanged+=(_,e)=>{
-            if(!mini && e.NewSize.Width<910 && goal>100){goal=58;motion.Start();}
+            if(!mini && e.NewSize.Width<910 && goal==Wide)SetRail(Narrow);
             find.Width=Math.Clamp(e.NewSize.Width-410,120,276);
         };
         BuildMini();
-        motion.Tick+=(_,_)=>Step();
+
         dismiss.Tick+=(_,_)=>{dismiss.Stop();info.IsOpen=false;};
         if(File.Exists(Path.Combine(Home,"accent.txt")))ApplyAccent(File.ReadAllText(Path.Combine(Home,"accent.txt")));
         Go(0);
@@ -104,6 +121,13 @@ internal sealed partial class Shell
     }
     void Search(bool open){
         if(!open){find.IsSuggestionListOpen=false;find.Text="";}
+        else if(!reduced){
+            var c=ElementCompositionPreview.GetElementVisual(find).Compositor;
+            var fade=c.CreateScalarKeyFrameAnimation();
+            fade.Target="Opacity";fade.InsertKeyFrame(0,.2f);fade.InsertKeyFrame(1,1,Ease(c));
+            fade.Duration=TimeSpan.FromMilliseconds(140);
+            find.StartAnimation(fade);
+        }
         find.Visibility=open?Visibility.Visible:Visibility.Collapsed;
         ((FontIcon)searchButton.Content).Glyph=open?"\uE711":"\uE721";
         string name=open?"Close search":"Search";
@@ -120,35 +144,86 @@ internal sealed partial class Shell
         }
         if(data!=null)Render(true);
     }
-    void Animate(ScrollViewer viewer,bool enabled){
+    static CubicBezierEasingFunction Ease(Compositor compositor)=>
+        compositor.CreateCubicBezierEasingFunction(new Vector2(.16f,1f),new Vector2(.3f,1f));
 
-        entering=null;
-        if(enabled && !reduced){
-            translate=new TranslateTransform{Y=12};viewer.RenderTransform=translate;
-            entering=viewer;viewer.Opacity=.45;
+    void SetRail(int width){
+        if(width==goal)return;
+        goal=width;
+        int generation=++railGeneration;
+        int inset=Wide-width;
+        void EndRail(){
+            if(generation!=railGeneration)return;
+            rail.Children[0].SetValue(FrameworkElement.WidthProperty,(double)width);
+            railMask.RightInset=inset;
+            foreach(var b in entries)((StackPanel)b.Content).Children[1].Visibility=
+                width==Wide?Visibility.Visible:Visibility.Collapsed;
         }
-        motion.Start();
+        rail.Children[0].SetValue(FrameworkElement.WidthProperty,(double)Wide);
+        foreach(var b in entries)((StackPanel)b.Content).Children[1].Visibility=Visibility.Visible;
+        workspace.Margin=new Thickness(width,0,0,0);
+        if(reduced){
+            EndRail();
+            return;
+        }
+        var compositor=railMask.Compositor;
+        var follow=compositor.CreateExpressionAnimation("Vector3(destination - reveal.RightInset, 0.0, 0.0)");
+        follow.SetReferenceParameter("reveal",railMask);
+        follow.SetScalarParameter("destination",inset);
+        follow.Target="Translation";
+        workspace.StartAnimation(follow);
+        var slide=compositor.CreateScalarKeyFrameAnimation();
+        slide.Duration=TimeSpan.FromMilliseconds(240);
+        slide.InsertExpressionKeyFrame(0,"this.StartingValue");
+        slide.InsertKeyFrame(1,inset,Ease(compositor));
+        var batch=compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+        railMask.StartAnimation("RightInset",slide);
+        batch.Completed+=(_,_)=>EndRail();
+        batch.End();
     }
-    void Step(){
-        bool more=false;
-        double Slide(double from,double to){
-            if(reduced||Math.Abs(to-from)<.3)return to;
-            more=true;return from+(to-from)*.27;
+
+    void Animate(ScrollViewer viewer,bool enabled){
+        if(enabled && !reduced){
+            var c=ElementCompositionPreview.GetElementVisual(viewer).Compositor;
+            var slide=c.CreateVector3KeyFrameAnimation();
+            slide.Target="Translation";
+            slide.InsertKeyFrame(0,new Vector3(0,10,0));
+            slide.InsertKeyFrame(1,Vector3.Zero,Ease(c));
+            slide.Duration=TimeSpan.FromMilliseconds(210);
+            viewer.StartAnimation(slide);
+            var fade=c.CreateScalarKeyFrameAnimation();
+            fade.Target="Opacity";
+            fade.InsertKeyFrame(0,.52f);
+            fade.InsertKeyFrame(1,1,Ease(c));
+            fade.Duration=TimeSpan.FromMilliseconds(160);
+            viewer.StartAnimation(fade);
         }
-        rail.Width=Slide(rail.Width,goal);
-        foreach(var b in entries){
-            var caption=((StackPanel)b.Content).Children[1];
-            caption.Visibility=rail.Width<165?Visibility.Collapsed:Visibility.Visible;
-        }
-        if(entering!=null){
-            translate.Y=Slide(translate.Y,0);entering.Opacity=1-translate.Y/22;
-            if(translate.Y==0)entering=null;
-        }
+        StopCounting();
+        if(counters.Count==0)return;
+        starts.Clear();
+        foreach(var key in counters.Keys)starts[key]=counts.GetValueOrDefault(key);
+        counterTime.Restart();
+        counting=true;
+        CompositionTarget.Rendering+=CountFrame;
+        CountFrame(null,null);
+    }
+    void StopCounting(){
+        if(counting)CompositionTarget.Rendering-=CountFrame;
+        counting=false;
+        counterTime.Stop();
+    }
+    void CountFrame(object sender,object args){
+        double t=reduced?1:Math.Min(1,counterTime.Elapsed.TotalMilliseconds/320);
+        double progress=1-Math.Pow(1-t,3);
+        bool complete=true;
         foreach(var (key,item) in counters){
-            counts[key]=Slide(counts.GetValueOrDefault(key),item.goal);
-            item.label.Text=Math.Round(counts[key]).ToString("N0");
+            var value=starts[key]+(item.goal-starts[key])*progress;
+            counts[key]=value;
+            string text=Math.Round(value).ToString("N0");
+            if(item.label.Text!=text)item.label.Text=text;
+            if(value!=item.goal)complete=false;
         }
-        if(!more)motion.Stop();
+        if(t>=1||complete)StopCounting();
     }
     void BuildMini(){
         miniText.FontSize=13;miniText.Opacity=.78;miniText.FontWeight=Microsoft.UI.Text.FontWeights.Normal;
@@ -255,7 +330,7 @@ internal sealed partial class Shell
     }
     void StopEffects(){
         SetThreadExecutionState(0x80000000u);
-        motion.Stop();dismiss.Stop();
+        StopCounting();dismiss.Stop();
         if(!smoke)Clipboard.ContentChanged-=ClipboardChanged;
     }
 }

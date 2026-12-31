@@ -151,7 +151,10 @@ internal sealed partial class Shell : Window
     string S(string key)=>data[key]?.ToString()??"";
     bool Bool(string key)=>data[key]?.GetValue<bool>()??false;
     JsonArray Items(string key)=>data[key].AsArray();
-    void Tick(){
+    DateTime lastWrite;
+    bool reading;
+    async void Tick(){
+        if(reading)return;
         if(engine.HasExited){
             clock.Stop();
             if(engine.ExitCode!=0 || data==null){
@@ -175,7 +178,14 @@ internal sealed partial class Shell : Window
                 if((DateTime.UtcNow-started).TotalSeconds>25)Notice("Still starting the video engine…");
                 return;
             }
-            var raw=File.ReadAllText(file);
+            var modified=File.GetLastWriteTimeUtc(file);
+            if(modified==lastWrite)return;
+            reading=true;
+            string raw;
+            try{raw=await File.ReadAllTextAsync(file);}
+            finally{reading=false;}
+            if(quitting)return;
+            lastWrite=modified;
             if(raw==last)return;
             last=raw;
             var old=data;
@@ -194,6 +204,7 @@ internal sealed partial class Shell : Window
                 }catch(Exception){Notice(text);}
             }
             if(smoke){
+                clock.Stop();
                 foreach(string name in names){page=name;Render(false);host.UpdateLayout();}
                 // Exercise populated lists and interrupted page and sidebar transitions without submitting jobs.
                 Items("queue").Add("https://example.invalid/preview");
@@ -201,11 +212,12 @@ internal sealed partial class Shell : Window
                 Items("holds").Add(JsonNode.Parse("[\"review\",\"youtube\",\"default\",1]"));
                 data["options"]["advanced"]=true;
                 foreach(int index in new[]{1,4,5,6,2,0,3,1}){
-                    goal=goal>100?58:202;
-                    Go(index);host.UpdateLayout();Step();
+                    SetRail(goal==Wide?Narrow:Wide);
+                    Go(index);host.UpdateLayout();
+                    await System.Threading.Tasks.Task.Delay(45);
                 }
-                for(int frame=0;frame<40;frame++)Step();
-                if(rail.Width!=goal || entering!=null || page!="Queue")throw new Exception("Transition did not settle");
+                await System.Threading.Tasks.Task.Delay(420);
+                if(workspace.Margin.Left!=goal || ((FrameworkElement)rail.Children[0]).Width!=goal || page!="Queue")throw new Exception("Transition did not settle");
 
                 if(indicators.Count(b=>b.Visibility==Visibility.Visible)!=1 || indicators[2].Visibility!=Visibility.Visible)
                     throw new Exception("Wrong active navigation marker");
@@ -222,7 +234,7 @@ internal sealed partial class Shell : Window
                 Mini();nav.UpdateLayout();
                 if(nav.Children[0].Visibility!=Visibility.Visible)throw new Exception("Full workspace did not return");
                 File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.3.6");
-                Quit();return;
+                Quit();clock.Start();return;
             }
             string keys=page switch{
                 "Queue"=>"queue images busy paused target visibility profile edits",
@@ -235,6 +247,7 @@ internal sealed partial class Shell : Window
     void Skeleton(){
         var panel=Column(Text("Opening your workspace",25));
         foreach(int h in new[]{110,86,148,148}) panel.Children.Add(Tile(new Grid{Height=h}));
+        if(reduced){host.Children.Add(panel);return;}
         var animation=new DoubleAnimation{From=.35,To=1,Duration=new Duration(TimeSpan.FromMilliseconds(740)),
             AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever};
         Storyboard.SetTarget(animation,panel);Storyboard.SetTargetProperty(animation,"Opacity");
@@ -260,9 +273,10 @@ internal sealed partial class Shell : Window
         }
         var scroll=new ScrollViewer{Content=panel,HorizontalScrollMode=ScrollMode.Disabled,
             HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
-        Animate(scroll,animate);
+
         double offset=!animate && host.Children.FirstOrDefault() is ScrollViewer prev?prev.VerticalOffset:0;
         host.Children.Clear();host.Children.Add(scroll);
+        Animate(scroll,animate);
         if(offset>0)scroll.Loaded+=(_,_)=>scroll.ChangeView(null,offset,null,true);
     }
 }

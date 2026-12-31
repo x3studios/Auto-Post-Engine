@@ -41,7 +41,7 @@ for test in (True, False):
     subprocess.run([compiler, "/target:winexe", "/platform:x64", "/optimize+", r"/win32icon:installer\icon.ico",
                     "/reference:System.IO.Compression.dll", "/reference:System.IO.Compression.FileSystem.dll",
                     "/reference:System.Windows.Forms.dll", "/define:" + ("TEST" if test else "RELEASE"),
-                    f"/out:{exe}", "dist/Online.cs"], check=True)
+                    f"/out:{exe}", str(root / "Online.cs")], check=True)
     with exe.open("ab") as bundle:
         for path in payloads + [archive]:
             with path.open("rb") as part:

@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Numerics;
+using Microsoft.UI.Xaml.Hosting;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -35,7 +37,7 @@ internal sealed partial class SetupWindow:Window
     readonly TextBlock heading=Label("Install Auto Post Engine",25),hint=Label("",14);
     readonly TextBlock estimate=Label("",13);
     readonly Meter overall=new("Overall progress",14),component=new("Preparing files",12);
-    readonly DispatcherTimer animation=new(){Interval=TimeSpan.FromMilliseconds(16)};
+
     readonly ManualResetEventSlim resume=new(true);
     CancellationTokenSource cancellation;
     bool active,committing,done;
@@ -70,24 +72,37 @@ internal sealed partial class SetupWindow:Window
         public readonly StackPanel View=new(){Spacing=9};
         readonly TextBlock title,pct=Label("0%",14);
         readonly Border track=new(){Style=WindowFrame.Style("Track"),Opacity=.32};
-        readonly Border fill=new(){Style=WindowFrame.Style("Indicator"),CornerRadius=new CornerRadius(12),
-            HorizontalAlignment=HorizontalAlignment.Left,Width=0};
+        readonly Border fill=new(){Style=WindowFrame.Style("Indicator"),CornerRadius=new CornerRadius(12)};
         readonly Grid bar=new();
-        double target,shown;
+        int target;
         public Meter(string text,int height){
             title=Label(text,14);
-            bar.Height=height;bar.Children.Add(track);bar.Children.Add(fill);
+            bar.Height=height;bar.CornerRadius=new CornerRadius(12);bar.Children.Add(track);bar.Children.Add(fill);
             View.Children.Add(Pair(title,pct));View.Children.Add(bar);
-            bar.SizeChanged+=(_,_)=>Draw();
+            bar.SizeChanged+=(_,_)=>{
+                bar.Clip=new Microsoft.UI.Xaml.Media.RectangleGeometry{Rect=new Windows.Foundation.Rect(0,0,bar.ActualWidth,bar.ActualHeight)};
+                Draw(false,false);
+            };
         }
-        void Draw()=>fill.Width=Math.Clamp(bar.ActualWidth*shown/100,0,bar.ActualWidth);
-        public void Update(string text,int value){
-            if(title.Text!=text){title.Text=text;shown=0;}
-            target=Math.Clamp(value,0,100);pct.Text=target+"%";
+        void Draw(bool animate,bool reset){
+            float width=(float)bar.ActualWidth;
+            if(width<=0)return;
+            var end=new Vector3((target/100f-1)*width,0,0);
+            if(!animate){fill.Translation=end;return;}
+            var c=ElementCompositionPreview.GetElementVisual(fill).Compositor;
+            var slide=c.CreateVector3KeyFrameAnimation();
+            slide.Target="Translation";
+            slide.Duration=TimeSpan.FromMilliseconds(155);
+            if(reset)slide.InsertKeyFrame(0,new Vector3(-width,0,0));
+            else slide.InsertExpressionKeyFrame(0,"this.StartingValue");
+            slide.InsertKeyFrame(1,end,c.CreateCubicBezierEasingFunction(new Vector2(.2f,.8f),new Vector2(.3f,1f)));
+            fill.StartAnimation(slide);
         }
-        public void Step(bool animate){
-            shown=!animate||Math.Abs(target-shown)<.15?target:shown+(target-shown)*.26;
-            Draw();
+        public void Update(string text,int value,bool animate=false){
+            bool reset=title.Text!=text;
+            if(!reset && value==target)return;
+            title.Text=text;target=Math.Clamp(value,0,100);pct.Text=target+"%";
+            Draw(animate,reset);
         }
         public void Check(){
             var p=title.TransformToVisual(bar).TransformPoint(new Windows.Foundation.Point(0,title.ActualHeight));
@@ -140,7 +155,7 @@ internal sealed partial class SetupWindow:Window
         var surface=frame.Surface;
         surface.RowDefinitions.Add(new RowDefinition());surface.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         surface.Children.Add(new ScrollViewer{Content=content});Grid.SetRow(footer,1);surface.Children.Add(footer);
-        animation.Tick+=(_,_)=>{overall.Step(animate);component.Step(animate);};
+
         pause.Click+=(_,_)=>{
             if(resume.IsSet){resume.Reset();pause.Content="Resume";heading.Text="Installation paused";}
             else{resume.Set();pause.Content="Pause";heading.Text="Installing Auto Post Engine";}
@@ -187,11 +202,11 @@ internal sealed partial class SetupWindow:Window
             if(Test){
                 foreach(var n in new[]{0,1,50,100}){
                     overall.Update("Overall progress",n);component.Update("FFprobe media inspector",n);
-                    overall.Step(false);component.Step(false);frame.Root.UpdateLayout();overall.Check();component.Check();
+                    frame.Root.UpdateLayout();overall.Check();component.Check();
                 }
-                overall.Update("Overall progress",0);overall.Step(false);
+                overall.Update("Overall progress",0);
             }
-            animation.Start();
+
             await Task.Run(()=>Unpack(cancellation.Token));
             cancellation.Token.ThrowIfCancellationRequested();
             committing=true;pause.Visibility=Visibility.Collapsed;cancel.IsEnabled=false;
@@ -207,7 +222,7 @@ internal sealed partial class SetupWindow:Window
                 }catch(IOException){}
             }
             if(process.ExitCode!=0||!File.Exists(Path.Combine(Work,"location.txt")))throw new IOException("Windows setup failed with code "+process.ExitCode);
-            Set("Installation complete",100,100,"Ready");component.Step(false);overall.Step(false);
+            Set("Installation complete",100,100,"Ready");
             await Task.Delay(420);
             done=true;Close();
         }catch(OperationCanceledException){active=false;Close();}
@@ -218,10 +233,10 @@ internal sealed partial class SetupWindow:Window
             progress.Visibility=pause.Visibility=Visibility.Collapsed;
             preferences.Visibility=start.Visibility=Visibility.Visible;cancel.IsEnabled=true;
             frame.Size(560,630,true);
-        }finally{animation.Stop();cancellation?.Dispose();}
+        }finally{cancellation?.Dispose();}
     }
     void Set(string name,int total,int current,string eta){
-        overall.Update("Overall progress",total);component.Update(name,current);estimate.Text=eta;
+        overall.Update("Overall progress",total,animate);component.Update(name,current,animate && total!=100);estimate.Text=eta;
     }
     void Unpack(CancellationToken token){
         long size=parts.Sum(p=>p.Size),total=0;
