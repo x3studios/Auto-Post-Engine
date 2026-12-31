@@ -350,7 +350,7 @@ internal sealed partial class Shell
         updateStatus=updateLine;
         checkUpdates=Btn("Check for updates",()=>Send("check"));
         RefreshUpdateButton();
-        var tools=Column(Text("Auto Post Engine   ·   0.5.0",17,true),
+        var tools=Column(Text("Auto Post Engine   ·   0.5.1",17,true),
             new HyperlinkButton{Content="Icons by Icons8",NavigateUri=new Uri("https://icons8.com/")},
             Row(Btn("Account setup",Accounts),checkUpdates,Btn("What’s new",Changes)),updateLine);
         if(data["offer"].AsObject().Count>0)tools.Children.Add(Btn("Download and install",async ()=>{
