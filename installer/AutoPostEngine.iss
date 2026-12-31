@@ -1,6 +1,6 @@
 ; Inno Setup script for Auto Post Engine
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.0"
+  #define MyAppVersion "0.3.5"
 #endif
 
 #define MyAppName "Auto Post Engine"
@@ -41,7 +41,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "..\dist\AutoPostEngine\*"; DestDir: "{app}"; Excludes: "bin\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\AutoPostEngine\hashtags.txt"; DestDir: "{app}"; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "..\dist\AutoPostEngine\*"; DestDir: "{app}"; Excludes: "bin\*,hashtags.txt"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{src}\ffmpeg.exe"; DestDir: "{app}\bin"; Flags: external ignoreversion
 Source: "{src}\ffprobe.exe"; DestDir: "{app}\bin"; Flags: external ignoreversion
 
@@ -54,19 +55,44 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [Registry]
+Root: HKCU; Subkey: "Software\x3studios\AutoPostEngine"; ValueType: string; ValueName: "Path"; ValueData: "{app}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "AutoPostEngine"; Flags: uninsdeletevalue
 
 [Code]
 var
   LastPercent: Integer;
 
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+function RemoveGroup(Name, Description: String): Boolean;
 begin
-  if (CurUninstallStep = usPostUninstall) and not UninstallSilent then
-    MsgBox('Auto Post Engine was removed. Your videos, history and account profiles were kept in ' +
-           ExpandConstant('{app}') + '.', mbInformation, MB_OK);
+  Result := ExpandConstant('{param:REMOVE'+Name+'|0}') = '1';
+  if not UninstallSilent then
+    Result := MsgBox('Also permanently delete ' + Description + '?' + #13#10 +
+      'Choose No to keep these files.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
 end;
 
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then begin
+    if RemoveGroup('SETTINGS','preferences, history and schedules') then begin
+      DeleteFile(ExpandConstant('{app}\config.json'));
+      DeleteFile(ExpandConstant('{app}\config.json.backup'));
+      DeleteFile(ExpandConstant('{app}\calendar.db'));
+      DeleteFile(ExpandConstant('{app}\history.db'));
+      DeleteFile(ExpandConstant('{app}\recovery.json'));
+      DeleteFile(ExpandConstant('{app}\appearance.txt'));
+    end;
+    if RemoveGroup('ACCOUNTS','browser accounts and sign-in profiles') then
+      DelTree(ExpandConstant('{app}\browser_profiles'),True,True,True);
+    if RemoveGroup('CACHE','temporary downloads and thumbnail cache') then begin
+      DelTree(ExpandConstant('{app}\downloads\temp'),True,True,True);
+      DelTree(ExpandConstant('{app}\.studio'),True,True,True);
+    end;
+    if RemoveGroup('VIDEOS','downloaded and processed videos in the app directory') then begin
+      DelTree(ExpandConstant('{app}\downloads'),True,True,True);
+      DelTree(ExpandConstant('{app}\processed'),True,True,True);
+    end;
+  end;
+end;
 
 procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
 var
@@ -83,6 +109,14 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  if CurStep = ssPostInstall then begin
+    if ExpandConstant('{param:ADVANCED|}') <> '' then
+      SaveStringToFile(ExpandConstant('{app}\first-mode.txt'),ExpandConstant('{param:ADVANCED|0}'),False);
+    if ExpandConstant('{param:STARTUP|}') = '1' then
+      RegWriteStringValue(HKCU,'Software\Microsoft\Windows\CurrentVersion\Run','AutoPostEngine','"'+ExpandConstant('{app}\AutoPostEngine.exe')+'" --tray');
+    if ExpandConstant('{param:STARTUP|}') = '0' then
+      RegDeleteValue(HKCU,'Software\Microsoft\Windows\CurrentVersion\Run','AutoPostEngine');
+  end;
   if CurStep = ssDone then
     SaveStringToFile(ExpandConstant('{src}\location.txt'), ExpandConstant('{app}'), False);
 end;

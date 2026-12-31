@@ -190,6 +190,16 @@ class TikTokUploader(BrowserSession):
             if not self.wait_until(confirmed, timeout=60):
                 self.last_error = "Post unconfirmed. Check TikTok before retrying."
                 return False
+            self.published_url=""
+            try:
+                from modules.channels import video_key
+                for link in self.driver.find_elements(By.CSS_SELECTOR,"[data-e2e='upload-success'] a[href*='/video/']"):
+                    href=link.get_attribute("href") or ""
+                    if video_key(href).startswith(("yt:","tt:")):
+                        self.published_url=href
+                        break
+            except Exception:
+                pass
             report(100, "Uploaded to TikTok.")
             return True
 

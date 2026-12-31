@@ -419,6 +419,9 @@ class Desktop:
 
     def _restore_window(self):
         if hasattr(self,"bridge"):
+            alive=self.bridge.root/'alive'
+            if not alive.exists() or time.time()-alive.stat().st_mtime>8:
+                subprocess.Popen([os.path.join(os.path.dirname(sys.executable),"AutoPostEngine.exe")])
             self.bridge.restore+=1
             return
         self.showNormal()

@@ -43,25 +43,23 @@ internal sealed partial class Shell : Window
 {
     static readonly string Home=AppContext.BaseDirectory;
     internal static readonly string Wake=Path.Combine(Path.GetTempPath(),"AutoPostEngine.wake");
-    readonly string root=Directory.CreateTempSubdirectory("AutoPostEngine-").FullName;
+    readonly string root=Path.Combine(Home,".studio");
     readonly bool smoke=Environment.GetCommandLineArgs().Contains("--smoke-test");
     readonly bool hidden=Environment.GetCommandLineArgs().Contains("--tray");
-    readonly NavigationView nav=new(){PaneDisplayMode=NavigationViewPaneDisplayMode.Auto,
-        OpenPaneLength=222,CompactPaneLength=52,PaneTitle="Auto Post Engine",
-        IsSettingsVisible=false,IsBackButtonVisible=NavigationViewBackButtonVisible.Collapsed};
+    readonly Grid nav=new();
     readonly Grid host=new();
     readonly TextBlock status=Text("",13);
     readonly InfoBar info=new(){IsClosable=true};
     readonly DispatcherTimer clock=new(){Interval=TimeSpan.FromMilliseconds(400)};
     readonly string[] names={"Dashboard","Queue","Channels","Calendar","Analytics","History","Settings"};
-    readonly string[] icons={"\uE80F","\uE8FD","\uE968","\uE787","\uE9D2","\uE81C","\uE713"};
-    readonly Process engine=new();
+    readonly string[] icons={"\uE80F","\uE714","\uE968","\uE787","\uE9D2","\uE81C","\uE713"};
+    Process engine=new();
     readonly string themePath=Path.Combine(Home,"appearance.txt");
     JsonNode data;
     string last="",page="Dashboard",toast="",lastNotice="";
     int wake;
     bool quitting,registered;
-    long sequence;
+    long sequence=DateTime.UtcNow.Ticks;
     DateTime heartbeat,started=DateTime.UtcNow;
 
     public Shell()
@@ -73,37 +71,29 @@ internal sealed partial class Shell : Window
             SystemBackdrop=new MicaBackdrop();
         if (File.Exists(themePath) && Enum.TryParse<ElementTheme>(File.ReadAllText(themePath),out var theme))
             nav.RequestedTheme=theme;
-        for(int i=0;i<names.Length;i++){
-            var item=new NavigationViewItem{Content=names[i],Icon=new FontIcon{Glyph=icons[i]}};
-            if(i==6) nav.FooterMenuItems.Add(item); else nav.MenuItems.Add(item);
-        }
-        nav.SelectedItem=nav.MenuItems[0];
-        nav.SelectionChanged+=(_,e)=>{
-            if(e.SelectedItem is NavigationViewItem item){
-                page=item.Content.ToString();
-                if(data!=null) Render(true);
-            }
-        };
         var body=new Grid{Padding=new Thickness(26,18,26,12),RowSpacing=10};
         foreach(var size in new[]{GridLength.Auto,new GridLength(1,GridUnitType.Star),GridLength.Auto})
             body.RowDefinitions.Add(new RowDefinition{Height=size});
         body.Children.Add(info);
         Grid.SetRow(host,1); body.Children.Add(host);
         Grid.SetRow(status,2); body.Children.Add(status);
-        nav.Content=body;
-        Content=nav;
+        BuildChrome(body);
         Skeleton();
         AppWindow.Closing+=(_,e)=>{
             if(quitting) return;
             e.Cancel=true;
-            if(data!=null && Bool("hasTray") && (Bool("tray") || Bool("busy"))) AppWindow.Hide();
+            if(data!=null && Bool("hasTray") && Bool("tray")){
+                quitting=true;detached=true;Close();
+            }
+            else if(data!=null && Bool("hasTray") && Bool("busy")) AppWindow.Hide();
             else if(data!=null && Bool("busy")) Notice("Stop the batch before exiting.");
             else Quit();
         };
         Closed+=(_,_)=>{
             clock.Stop();
             if(registered) AppNotificationManager.Default.Unregister();
-            try{Directory.Delete(root,true);}catch(IOException){}
+            StopEffects();
+            if(detached) File.Delete(Path.Combine(root,"alive"));
         };
         if(!smoke){
             try{
@@ -112,19 +102,31 @@ internal sealed partial class Shell : Window
                 registered=true;
             }catch(Exception){registered=false;}
         }
-        engine.StartInfo=new ProcessStartInfo(Path.Combine(Home,"Engine.exe")){
-            UseShellExecute=false,WorkingDirectory=Home,CreateNoWindow=true};
-        engine.StartInfo.ArgumentList.Add("--bridge");
-        engine.StartInfo.ArgumentList.Add(root);
-        if(smoke) engine.StartInfo.ArgumentList.Add("--smoke-test");
-        if(hidden) engine.StartInfo.ArgumentList.Add("--tray");
-        engine.Start();
+        Directory.CreateDirectory(root);
+        bool attached=false;
+        try{
+            var candidate=Process.GetProcessById(int.Parse(File.ReadAllText(Path.Combine(root,"engine.pid"))));
+            if(string.Equals(candidate.MainModule.FileName,Path.Combine(Home,"Engine.exe"),StringComparison.OrdinalIgnoreCase)){
+                engine=candidate;attached=true;
+            }
+        }catch(Exception){}
+        if(!attached){
+            File.Delete(Path.Combine(root,"state.json"));
+            foreach(var file in Directory.GetFiles(root,"*.cmdjson")) File.Delete(file);
+            engine.StartInfo=new ProcessStartInfo(Path.Combine(Home,"Engine.exe")){
+                UseShellExecute=false,WorkingDirectory=Home,CreateNoWindow=true};
+            engine.StartInfo.ArgumentList.Add("--bridge");
+            engine.StartInfo.ArgumentList.Add(root);
+            if(smoke) engine.StartInfo.ArgumentList.Add("--smoke-test");
+            if(hidden) engine.StartInfo.ArgumentList.Add("--tray");
+            engine.Start();
+        }
         clock.Tick+=(_,_)=>Tick();
         clock.Start();
         Activate();
     }
 
-    void ShowHome(){AppWindow.Show();Activate();nav.SelectedItem=nav.MenuItems[0];}
+    void ShowHome(){AppWindow.Show();Activate();Go(0);}
     void Quit(){
         quitting=true;
         if(!engine.HasExited) Send("exit");
@@ -138,6 +140,7 @@ internal sealed partial class Shell : Window
         File.Move(path,path+".cmdjson");
     }
     void Notice(string value){
+        ToastActions(value);
         info.Message=value;
         info.IsOpen=value.Length>0;
     }
@@ -160,6 +163,7 @@ internal sealed partial class Shell : Window
             if((DateTime.UtcNow-heartbeat).TotalSeconds>5){
                 File.WriteAllText(Path.Combine(root,"alive"),"");
                 heartbeat=DateTime.UtcNow;
+                if(data!=null && !smoke) CheckConditions();
             }
             if(File.Exists(Wake)){File.Delete(Wake);ShowHome();}
             string file=Path.Combine(root,"state.json");
@@ -172,10 +176,11 @@ internal sealed partial class Shell : Window
             last=raw;
             var old=data;
             data=JsonNode.Parse(raw);
+            if(!smoke) UpdateChrome(old);
             if(old==null && hidden && Bool("hasTray")) AppWindow.Hide();
             if(wake!=data["restore"].GetValue<int>()){wake=data["restore"].GetValue<int>();ShowHome();}
             if(lastNotice!=S("notice")){lastNotice=S("notice");Notice(lastNotice);}
-            status.Text=(Bool("busy")?S("percent")+"   ·   ":"")+S("status");
+            status.Text=(Bool("busy")?S("percent")+"   ·   "+S("eta")+"   ":"")+S("status");
             if(toast!=S("toast") && S("toast").Length>0){
                 toast=S("toast");
                 string text=toast.Split('|',2)[1];
@@ -186,13 +191,13 @@ internal sealed partial class Shell : Window
             }
             if(smoke){
                 foreach(string name in names){page=name;Render(false);host.UpdateLayout();}
-                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.1.0");
+                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.3.5");
                 Quit();return;
             }
             string keys=page switch{
-                "Queue"=>"queue images busy paused target visibility profile",
-                "Calendar"=>"jobs profile", "Settings"=>"tray notify update youtube tiktok",
-                "Analytics"=>"metrics refreshed events posted failed","History"=>"events history",
+                "Queue"=>"queue images busy paused target visibility profile edits",
+                "Calendar"=>"jobs profile", "Settings"=>"tray notify update youtube tiktok options offer versions",
+                "Analytics"=>"metrics refreshed events posted failed audience","History"=>"events history",
                 "Channels"=>"feeds pending",_=>"jobs feeds accounts history events queue busy paused posted failed"};
             if(old==null || keys.Split(' ').Any(k=>!JsonNode.DeepEquals(old[k],data[k])))Render(old==null);
         }catch(IOException){}
@@ -221,7 +226,7 @@ internal sealed partial class Shell : Window
         }
         var scroll=new ScrollViewer{Content=panel,HorizontalScrollMode=ScrollMode.Disabled,
             HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
-        if(animate)scroll.Transitions=new TransitionCollection{new EntranceThemeTransition{FromVerticalOffset=16}};
+        Animate(scroll,animate);
         double offset=!animate && host.Children.FirstOrDefault() is ScrollViewer prev?prev.VerticalOffset:0;
         host.Children.Clear();host.Children.Add(scroll);
         if(offset>0)scroll.Loaded+=(_,_)=>scroll.ChangeView(null,offset,null,true);

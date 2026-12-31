@@ -37,6 +37,7 @@ class VideoDownloader:
         os.makedirs(self.temp_dir, exist_ok=True)
         self.last_error = None
         self.last_title = None
+        self.last_tags = ""
         self.cancelled = False
 
     def cancel(self):
@@ -46,6 +47,7 @@ class VideoDownloader:
         self.cancelled = False
         self.last_error = None
         self.last_title = None
+        self.last_tags = ""
 
     @staticmethod
     def _unique_path(folder, filename):
@@ -61,6 +63,7 @@ class VideoDownloader:
         """Download a video. Returns the file path, or None on error."""
         self.last_error = None
         self.last_title = None
+        self.last_tags = ""
         state = {"last": 0.0}
 
         def report(pct, msg):
@@ -68,6 +71,8 @@ class VideoDownloader:
                 progress_callback(pct, msg)
 
         def progress_hook(d):
+            while getattr(self,"blocked",lambda: False)() and not self.cancelled:
+                time.sleep(.3)
             if self.cancelled:
                 raise yt_dlp.utils.DownloadCancelled("Cancelled")
 
@@ -147,6 +152,9 @@ class VideoDownloader:
 
                 final_name = self._unique_path(self.output_dir, os.path.basename(filename))
                 os.replace(filename, final_name)
+                import re
+                self.last_tags = " ".join(dict.fromkeys(re.findall(r"(?<![\w#])#[\w]+",
+                    (info.get("title") or "")+" "+(info.get("description") or ""))))[:400]
                 self.last_title = info.get("title") or "Untitled"
                 return final_name
 

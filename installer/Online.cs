@@ -21,6 +21,13 @@ class Component {
 }
 class Meter : Control {
     public int Percent;
+    public int Target;
+    public void Step() {
+        int delta=Target-Percent;
+        if (delta==0) return;
+        Percent+=Math.Sign(delta)*Math.Max(1,Math.Abs(delta)/5);
+        Invalidate();
+    }
     public Meter() {
         DoubleBuffered = ResizeRedraw = true;
         BackColor = Color.FromArgb(32,32,32);
@@ -62,12 +69,40 @@ class Meter : Control {
     }
 #endif
 }
+class FluentButton : Button {
+    public bool Primary;
+    bool hover;
+    public FluentButton() { FlatStyle=FlatStyle.Flat; FlatAppearance.BorderSize=0; DoubleBuffered=true; }
+    protected override void OnMouseEnter(EventArgs e) {base.OnMouseEnter(e); hover=true; Invalidate();}
+    protected override void OnMouseLeave(EventArgs e) {base.OnMouseLeave(e); hover=false; Invalidate();}
+    protected override void OnPaint(PaintEventArgs e) {
+        var g=e.Graphics;
+        g.Clear(Parent.BackColor);
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        using (var path=new GraphicsPath()) {
+            int r=12,w=Width-2,h=Height-2;
+            path.AddArc(1,1,r,r,180,90); path.AddArc(w-r,1,r,r,270,90);
+            path.AddArc(w-r,h-r,r,r,0,90); path.AddArc(1,h-r,r,r,90,90); path.CloseFigure();
+            using(var fill=new SolidBrush(Primary?Color.FromArgb(hover?130:96,205,255):
+                    hover?Color.FromArgb(65,65,65):Color.FromArgb(49,49,49)))g.FillPath(fill,path);
+            g.DrawPath(Focused?Pens.White:Pens.DimGray,path);
+        }
+        TextRenderer.DrawText(g,Text,Font,ClientRectangle,!Enabled?Color.Gray:Primary?Color.Black:Color.White,
+            TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter);
+    }
+}
 class Setup : Form {
     const string Version = "@VERSION@";
     static readonly Component[] Files = { /*COMPONENTS*/ };
     readonly string directory = Path.Combine(Path.GetTempPath(), "APE-" + Guid.NewGuid().ToString("N"));
     readonly Meter main = new Meter(), part = new Meter();
-    readonly Button cancel = new Button();
+    readonly FluentButton cancel=new FluentButton(), pause=new FluentButton(), start=new FluentButton{Primary=true};
+    readonly TextBox folder=new TextBox();
+    readonly CheckBox advanced=new CheckBox(), shortcut=new CheckBox(), startup=new CheckBox();
+    readonly System.Windows.Forms.Timer animation=new System.Windows.Forms.Timer{Interval=16};
+    volatile bool paused;
+    bool running;
+    string options="";
     readonly Label total, detail, eta, portion;
     readonly Stopwatch clock = new Stopwatch();
     readonly long size = Files.Sum(f=>f.Size);
@@ -77,7 +112,7 @@ class Setup : Form {
     static bool silent;
 
     Label Caption(string text, int x, int y, int width, int fontSize) {
-        var label = new Label {Text=text, Left=x, Top=y, Width=width, Height=32,
+        var label = new Label {Text=text, Left=x, Top=y, Width=width, Height=24,
             Font=new Font("Segoe UI",fontSize), AutoEllipsis=true};
         Controls.Add(label);
         return label;
@@ -92,38 +127,75 @@ class Setup : Form {
         AutoScaleDimensions=new SizeF(96,96);
         BackColor=Color.FromArgb(32,32,32);
         ForeColor=Color.White;
-        ClientSize=new Size(494,286);
+        SuspendLayout();
+        Font=new Font("Segoe UI",10);
+        ClientSize=new Size(540,425);
         Controls.Add(new PictureBox {Image=Icon.ToBitmap(),SizeMode=PictureBoxSizeMode.Zoom,
-            Left=28,Top=24,Width=32,Height=32});
-        Caption("Installing Auto Post Engine",70,24,335,15);
-        Caption("v"+Version,400,31,65,9).TextAlign=ContentAlignment.TopRight;
-        Caption("Overall progress",28,81,300,10);
-        total=Caption("0%",400,81,65,10);
-        detail=Caption("Preparing downloads",28,149,370,10);
-        portion=Caption("0%",400,149,65,10);
+            Left=26,Top=20,Width=32,Height=32});
+        Caption("Auto Post Engine",68,20,340,16).Height=36;
+        Caption("v"+Version,410,26,100,10).TextAlign=ContentAlignment.TopRight;
+        Caption("Installation folder",26,68,300,10);
+        folder.SetBounds(28,96,376,30);
+        folder.BackColor=Color.FromArgb(45,45,45); folder.ForeColor=Color.White;
+        folder.BorderStyle=BorderStyle.FixedSingle;
+        string prior=Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\x3studios\AutoPostEngine","Path","") as string;
+        folder.Text=String.IsNullOrEmpty(prior)?Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Auto Post Engine"):prior;
+        var browse=new FluentButton{Text="Browse…"};
+        browse.SetBounds(414,91,98,35);
+        browse.Click+=(s,e)=>{using(var dlg=new FolderBrowserDialog()){
+            dlg.SelectedPath=folder.Text;
+            if(dlg.ShowDialog()==DialogResult.OK) folder.Text=Path.Combine(dlg.SelectedPath,"Auto Post Engine");
+        }};
+        shortcut.Text="Desktop icon"; startup.Text="Launch at sign-in"; advanced.Text="Advanced mode";
+        shortcut.SetBounds(28,139,140,30);startup.SetBounds(175,139,165,30);advanced.SetBounds(352,139,165,30);
+        Controls.AddRange(new Control[]{folder,browse,shortcut,startup,advanced});
+        Caption("Overall progress",26,190,310,10);
+        total=Caption("0%",430,190,82,10);
+        main.SetBounds(28,220,484,18);
+        detail=Caption("Ready to install offline",26,253,395,10);
+        portion=Caption("0%",430,253,82,10);
         portion.TextAlign=total.TextAlign=ContentAlignment.TopRight;
-        main.SetBounds(28,108,437,18);
-        part.SetBounds(28,176,437,16);
+        part.SetBounds(28,283,484,16);
         Controls.AddRange(new Control[]{main,part});
-        eta=Caption("Estimating time remaining…",28,231,311,9);
+        eta=Caption("Your videos and settings will be kept.",26,312,488,10);
         eta.ForeColor=Color.Silver;
-        cancel.SetBounds(353,220,112,36);
-        cancel.BackColor=Color.FromArgb(48,48,48);
-        cancel.FlatStyle=FlatStyle.Flat;
-        cancel.FlatAppearance.BorderColor=Color.DimGray;
-        cancel.Text="Cancel";
+        cancel.SetBounds(400,359,112,38);cancel.Text="Cancel";
+        pause.SetBounds(273,359,115,38);pause.Text="Pause";pause.Visible=false;
+        start.SetBounds(235,359,153,38);
+        Action refresh=()=>start.Text=File.Exists(Path.Combine(folder.Text,"AutoPostEngine.exe"))?"Repair / update":"Install";
+        folder.TextChanged+=(s,e)=>refresh();refresh();
+        Controls.AddRange(new Control[]{cancel,pause,start});
+        animation.Tick+=(s,e)=>{main.Step();part.Step();};animation.Start();
         cancel.Click+=(s,e)=>Close();
-        Controls.Add(cancel);
-        FormClosing+=(s,e)=> {
-            if (!finished) { e.Cancel=true; if (!installing) {abort=true; cancel.Text="Cancelling…";} }
+        pause.Click+=(s,e)=>{
+            paused=!paused;
+            pause.Text=paused?"Resume":"Pause";
+            if(paused)clock.Stop();else clock.Start();
         };
-        if (silent) {Opacity=0; ShowInTaskbar=false;}
-        Shown+=async (s,e)=>await Run();
+        FormClosing+=(s,e)=>{
+            if (running && !finished) {e.Cancel=true; if(!installing){abort=true;paused=false;cancel.Text="Cancelling…";}}
+        };
+        start.Click+=async(s,e)=>{
+            if(running)return;
+            if(!silent){
+                if(!Path.IsPathRooted(folder.Text)||folder.Text.Contains("\"")||folder.Text.TrimEnd('\\').Length<=3){
+                    MessageBox.Show("Choose a dedicated installation folder.");return;
+                }
+                options=" /DIR=\""+folder.Text.TrimEnd('\\')+"\" /TASKS=\""+(shortcut.Checked?"desktopicon":"!desktopicon")+
+                        "\" /ADVANCED="+(advanced.Checked?"1":"0")+" /STARTUP="+(startup.Checked?"1":"0");
+            }
+            running=true;
+            foreach(Control c in new Control[]{folder,browse,shortcut,startup,advanced}) c.Enabled=false;
+            start.Visible=false;pause.Visible=true;
+            await Run();
+        };
+        ResumeLayout(true);
+        if(silent){Opacity=0;ShowInTaskbar=false;Shown+=(s,e)=>start.PerformClick();}
     }
     void UpdateBars(string label, int overall, int current, string remaining) {
         Invoke((Action)(()=> {
             total.Text=overall+"%"; portion.Text=current+"%"; detail.Text=label; eta.Text=remaining;
-            main.Percent=overall; part.Percent=current;
+            main.Target=overall; part.Target=current; pause.Enabled=!installing;
             main.Invalidate(); part.Invalidate(); cancel.Enabled=!installing;
         }));
     }
@@ -136,31 +208,22 @@ class Setup : Form {
     void Download(Component item, long previous) {
         string temp=Path.Combine(directory,item.Name);
         string output=Path.Combine(directory,item.Output);
-        var request=WebRequest.Create(
-#if TEST
-            new Uri(Path.Combine(Application.StartupPath,item.Name))
-#else
-            new Uri("https://github.com/x3studios/Auto-Post-Engine/releases/download/v"+Version+"/"+item.Name)
-#endif
-        );
-        request.Timeout=30000;
-        var http=request as HttpWebRequest;
-        if (http!=null) {http.UserAgent="AutoPostEngine-Setup/"+Version; http.ReadWriteTimeout=30000;}
         long done=0, last=-1;
         UpdateBars(item.Label,(int)(previous*85/size),0,Remaining(previous));
-        using (var response=request.GetResponse())
-        using (var src=response.GetResponseStream())
+        using (var src=File.OpenRead(Application.ExecutablePath))
         using (var dst=File.Create(temp)) {
+            src.Position=src.Length-size+previous;
             var buffer=new byte[131072];
             int count;
-            while ((count=src.Read(buffer,0,buffer.Length))>0) {
+            while (done<item.Size && (count=src.Read(buffer,0,(int)Math.Min(buffer.Length,item.Size-done)))>0) {
+                while(paused && !abort)Thread.Sleep(80);
                 CheckCancel();
                 done+=count;
                 if (done>item.Size) throw new InvalidDataException(item.Name);
                 dst.Write(buffer,0,count);
                 if (clock.ElapsedMilliseconds-last>70 || done==item.Size) {
                     last=clock.ElapsedMilliseconds;
-                    UpdateBars(item.Label,(int)((previous+done)*85/size),(int)(done*100/item.Size),Remaining(previous+done));
+                    UpdateBars(item.Label,(int)((previous+done)*85/size),(int)(done*100/item.Size),Remaining(previous+done)+"   ·   "+((previous+done)/1048576.0/Math.Max(.1,clock.Elapsed.TotalSeconds)).ToString("F1")+" MB/s   ·   "+((size-previous-done)/1048576.0).ToString("F1")+" MB left");
                 }
             }
         }
@@ -185,9 +248,11 @@ class Setup : Form {
             previous+=file.Size;
         }
         CheckCancel();
+        while(paused && !abort)Thread.Sleep(80);
+        CheckCancel();
         installing=true;
         UpdateBars("Installing application files",85,0,"About 15 sec remaining");
-        string args="/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-";
+        string args="/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-"+options;
 #if TEST
         args+=" /DIR=\""+Path.Combine(Application.StartupPath,"smoke")+"\"";
 #endif
@@ -215,6 +280,7 @@ class Setup : Form {
         try {
 #if TEST
             main.Verify(); part.Verify();
+            foreach(Control c in Controls) if(c is Label && (c.Bounds.IntersectsWith(main.Bounds)||c.Bounds.IntersectsWith(part.Bounds))) throw new Exception("Installer text overlaps meter");
 #endif
             await Task.Run((Action)Install);
             await Task.Delay(500);
@@ -232,7 +298,7 @@ class Setup : Form {
             }
         } finally { Cleanup(); }
         } while (retry);
-        finished=true; Close();
+        animation.Stop(); finished=true; Close();
     }
     void Cleanup() {try {Directory.Delete(directory,true);} catch(IOException) {} catch(UnauthorizedAccessException) {}}
     [STAThread] static void Main(string[] args) {

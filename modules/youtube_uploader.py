@@ -225,6 +225,16 @@ class YouTubeUploader(BrowserSession):
             if not self.wait_until(confirmed, timeout=90):
                 self.last_error = "Save unconfirmed. Check YouTube Studio before retrying."
                 return False
+            self.published_url=""
+            try:
+                from modules.channels import video_key
+                for link in self.driver.find_elements(By.CSS_SELECTOR,"ytcp-video-share-dialog a[href], ytcp-video-published-dialog a[href]"):
+                    href=link.get_attribute("href") or ""
+                    if video_key(href).startswith(("yt:","tt:")):
+                        self.published_url=href
+                        break
+            except Exception:
+                pass
             report(100, "Uploaded to YouTube.")
             return True
 

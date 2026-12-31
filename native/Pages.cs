@@ -55,15 +55,17 @@ internal sealed partial class Shell
     static string Label(string value)=>value switch{
         "youtube"=>"YouTube","tiktok"=>"TikTok","both"=>"YouTube + TikTok","none"=>"Process only",_=>value};
     static string Short(string v)=>v.Length>76?v.Substring(0,73)+"…":v;
-    static Border Metric(string title,string value,string glyph)=>Tile(Column(
-        Row(new FontIcon{Glyph=glyph,FontSize=15},Text(title,13)),Accent(value,28)));
-    void Go(int i)=>nav.SelectedItem=nav.MenuItems[i];
+    Border Metric(string title,string value,string glyph){
+        var number=Accent(value,28);
+        if(int.TryParse(value,out int goal))counters[title]=(number,goal);
+        return Tile(Column(Row(new FontIcon{Glyph=glyph,FontSize=15},Text(title,13)),number));
+    }
     void Dashboard(StackPanel panel){
         var due=Items("jobs").Where(j=>j["state"].ToString()=="Pending").ToList();
         var action=Column(Accent(DateTime.Now.ToString("dddd, d MMMM")),
             Text(Bool("busy")?"Batch in progress":"What’s next?",23,true),
             Row(Btn(Bool("busy")?"View queue":"Add videos",()=>Go(1),true),
-                Btn("Plan a post",()=>Go(3)),Btn("Account setup",()=>Send("setup"))));
+                Btn("Plan a post",()=>Go(3)),Btn("Account setup",Accounts)));
         panel.Children.Add(Tile(action));
         panel.Children.Add(Split(Metric("Posted videos",S("posted"),"\uE73E"),
             Metric("Failed batches",S("failed"),"\uE7BA"),Metric("In queue",Items("queue").Count.ToString(),"\uE8FD"),
@@ -80,12 +82,12 @@ internal sealed partial class Shell
         foreach(var kv in data["accounts"].AsObject())
             accounts.Children.Add(Column(Accent(kv.Key),Text(kv.Value.ToString(),13)));
         if(data["accounts"].AsObject().Count==0)accounts.Children.Add(Text("No verified sign-ins yet."));
-        accounts.Children.Add(Btn("Verify accounts",()=>Send("setup")));
+        accounts.Children.Add(Btn("Verify accounts",Accounts));
         panel.Children.Add(Split(Tile(next),Tile(accounts)));
         var recent=Column(Text("Recent activity",18,true));
         foreach(var e in Items("events").Take(3))recent.Children.Add(Text(e[0]+"   ·   "+e[1]+"   ·   "+e[2]));
         foreach(var v in Items("history").Take(3))recent.Children.Add(Text(v[2]+"   ·   "+v[4]+"   "+v[6]+"   ·   "+v[1]));
-        if(recent.Children.Count==1)recent.Children.Add(Text("Completed videos and failed tasks will appear here.",13));
+        if(recent.Children.Count==1)recent.Children.Add(Empty("\uE9F9","Ready for your first video","Your processing and publishing results will appear here."));
         foreach(var j in Items("jobs").Where(j=>j["state"].ToString()=="Review").Take(3))
             recent.Children.Add(Accent("Needs review   ·   "+j["source"]));
         panel.Children.Add(Tile(recent));
@@ -99,34 +101,14 @@ internal sealed partial class Shell
         var options=Split(destination,profile,visibility);
         options.IsHitTestVisible=!Bool("busy");
         var actions=Bool("busy")?Row(Btn(Bool("paused")?"Resume":"Pause",()=>Send("pause"),true),
-            Btn("Stop",()=>Send("stop")),Btn("View activity",()=>Send("tools","0"))):
+            Btn("Stop",()=>Send("stop")),Btn("View activity",async ()=>await Ask("Activity",Text(S("activity")),"","Close"))):
             Row(Btn("Start batch",()=>Send("run",new[]{"none","youtube","tiktok","both"}[destination.SelectedIndex],
                 new{profile=Value(profile),visibility=Value(visibility)}),true),
-                Btn("Video & post options",()=>Send("tools","0")));
+                Btn("Video & post options",Video));
         panel.Children.Add(Tile(Column(input,Row(Btn("Add link",()=>{Send("add",input.Text);input.Text="";}),
-            Btn("Choose files…",()=>Send("files"))),options,actions)));
+            Btn("Choose files…",Files)),options,actions)));
         panel.Children.Add(Text("Videos   ·   "+Items("queue").Count,18,true));
-        foreach(var v in Items("queue")){
-            string src=v.ToString();
-            string image=data["images"][src]?.ToString();
-            var preview=new Grid{Height=76,Width=135,HorizontalAlignment=HorizontalAlignment.Left};
-            preview.Children.Add(new FontIcon{Glyph="\uE714"});
-            if(Uri.TryCreate(image,UriKind.Absolute,out var uri))
-                preview.Children.Add(new Image{Source=new BitmapImage(uri){DecodePixelWidth=320},Stretch=Stretch.Uniform});
-            var buttons=Row(Btn("Preview",()=>Send("preview",src)),Btn("Schedule",()=>{calendarSource=src;Go(3);}),
-                Btn("Remove",()=>Send("remove",src)));
-            var line=Split(preview,Column(Text(Short(src)),buttons));
-            line.ColumnDefinitions[0].Width=GridLength.Auto;
-            var tile=Tile(line);
-            var menu=new MenuFlyout();
-            foreach(var pair in new[]{("Load thumbnail","preview"),("Move to top","top"),("Remove","remove")}){
-                var item=new MenuFlyoutItem{Text=pair.Item1};
-                item.Click+=(_,_)=>Send(pair.Item2,src);
-                menu.Items.Add(item);
-            }
-            tile.ContextFlyout=menu;
-            panel.Children.Add(tile);
-        }
+        MediaList(panel);
     }
     void Channels(StackPanel panel){
         var link=new TextBox{PlaceholderText="YouTube channel, Shorts tab or TikTok profile"};
@@ -136,23 +118,38 @@ internal sealed partial class Shell
         panel.Children.Add(Tile(Column(Text("Follow a channel",18,true),link,Split(mode,interval,target),
             Text("New videos go to the review inbox. Use advanced rules for automatic uploads.",13),
             Row(Btn("Follow",()=>Send("follow",link.Text,new{mode=Value(mode),hours=Value(interval),target=Value(target)}),true),
-                Btn("Advanced rules",()=>Send("tools","3"))))));
+                Btn("How it works",()=>Help("Channels"))))));
         foreach(var f in Items("feeds")){
             string url=f["url"].ToString();bool enabled=f["enabled"].GetValue<bool>();
-            panel.Children.Add(Tile(Column(Text(url,15,true),Text(Label(f["target"].ToString())+"   ·   "+f["mode"]+
-                (enabled?"   ·   Next check "+f["due"]:"   ·   Paused")),Btn(enabled?"Pause":"Resume",()=>Send("toggle",url)))));
+            var details=f["details"];
+            var icon=new PersonPicture{Width=40,Height=40,DisplayName=details["name"]?.ToString()??url};
+            if(Uri.TryCreate(details["avatar"]?.ToString(),UriKind.Absolute,out var avatar))icon.ProfilePicture=new BitmapImage(avatar);
+            var actions=Row(Btn(enabled?"Pause":"Resume",()=>Send("toggle",url)),Btn("Rules",()=>Rule(f)),
+                Btn("Unfollow",async ()=>{if(await Ask("Unfollow channel?",Text(url),"Unfollow"))Send("unfollow",url);}));
+            panel.Children.Add(Tile(Column(Row(icon,Text(Short(details["name"]?.ToString()??url)+(details["verified"]?.GetValue<bool>()==true?"  ✓":""),15,true)),
+                Text(Label(f["target"].ToString())+"   ·   "+f["mode"]+(enabled?"   ·   Next check "+f["due"]:"   ·   Paused")),actions)));
         }
+        if(Items("feeds").Count==0)panel.Children.Add(Empty("\uE768","Follow your first channel","Choose newest or random unseen videos."));
         panel.Children.Add(Text("Review inbox",18,true));
         if(Items("pending").Count>0)panel.Children.Add(Tile(Column(Text(Items("pending")[0].ToString()),
-            Row(Btn("Add to queue",()=>Send("accept")),Btn("Review all",()=>Send("tools","5"))))));
+            Row(Btn("Add to queue",()=>Send("accept")),Btn("Dismiss first",()=>Send("dismiss"))))));
         else panel.Children.Add(Text("No videos waiting for review.",13));
     }
     void History(StackPanel panel){
-        panel.Children.Add(Btn("Search or export history",()=>Send("tools","1")));
-        foreach(var v in Items("events").Take(12))
-            panel.Children.Add(Tile(Column(Accent(v[1].ToString()),Text(v[0]+"    "+v[2]))));
-        foreach(var v in Items("history"))
-            panel.Children.Add(Tile(Column(Text(v[1]?.ToString()??"",16,true),Text(v[2]+"   ·   "+v[4]+"   "+v[6],13))));
+        var filter=Input("Search history");
+        var results=Column();
+        panel.Children.Add(Row(Btn("Export CSV",()=>Export(false,true)),Btn("Copy activity",()=>Copy(S("activity")))));
+        panel.Children.Add(filter);
+        panel.Children.Add(results);
+        void Filter(){
+        results.Children.Clear();
+        foreach(var v in Items("events").Where(x=>x.ToString().Contains(filter.Text,StringComparison.OrdinalIgnoreCase)).Take(12))
+            results.Children.Add(Tile(Column(Accent(v[1].ToString()),Text(v[0]+"    "+v[2]))));
+        foreach(var v in Items("history").Where(x=>x.ToString().Contains(filter.Text,StringComparison.OrdinalIgnoreCase)))
+            results.Children.Add(Tile(Column(Text(v[1]?.ToString()??"",16,true),Text(v[2]+"   ·   "+v[4]+"   "+v[6],13))));
+        if(results.Children.Count==0)results.Children.Add(Empty("\uE81C","No results","Try another search or start a batch."));
+        }
+        filter.TextChanged+=(_,_)=>Filter();Filter();
     }
     DateTime week=DateTime.Today;
     string calendarSource="";
@@ -166,14 +163,18 @@ internal sealed partial class Shell
         var visibility=VisibilityPick();
         visibility.SelectedIndex=0;
         var profile=Profile();
+        var preset=Pick("Posting window","Custom","Custom","Weekdays","Weekends","Evenings","Random");
+        var start=Number("Start hour",9);var end=Number("End hour",18,1,24);
         var add=Btn("Schedule post",()=>{
             if(day.Date==null || string.IsNullOrWhiteSpace(source.Text)){Notice("Choose a date and video.");return;}
             var when=day.Date.Value.Date.Add(time.Time);
             week=when.Date;
             Send("schedule",source.Text,new{target=Value(target),profile=Value(profile),visibility=Value(visibility),
-                jitter=Value(jitter),when=when.ToString("yyyy-MM-ddTHH:mm",System.Globalization.CultureInfo.InvariantCulture)});
+                jitter=Value(jitter),preset=Value(preset),start=Num(start),end=Num(end),when=when.ToString("yyyy-MM-ddTHH:mm",System.Globalization.CultureInfo.InvariantCulture)});
         },true);
-        panel.Children.Add(Tile(Column(source,Split(day,time,jitter),Split(target,profile,visibility),
+        panel.Children.Add(Tile(Column(source,Split(day,time,jitter),Split(target,profile,visibility),Split(preset,start,end),
+            Text("Custom uses the time above. Other presets select a random time on the first matching day. Evenings use 18:00–22:00.",13),
+            Accent("Suggested hours   ·   "+string.Join("    ",Items("highlights").Select(v=>v.ToString()))),
             Text("One whole video. A random delay adds up to the selected minutes. Keep the app running. Overdue posts wait for an available slot.",13),add)));
         panel.Children.Add(Row(Btn("Previous",()=>{week=week.AddDays(-7);Render(false);}),
             Btn("Today",()=>{week=DateTime.Today;Render(false);}),Btn("Next",()=>{week=week.AddDays(7);Render(false);}),
@@ -208,22 +209,6 @@ internal sealed partial class Shell
             panel.Children.Add(tile);
         }
     }
-    void Analytics(StackPanel panel){
-        panel.Children.Add(Split(Metric("Posted videos",S("posted"),"\uE73E"),Metric("Failed batches",S("failed"),"\uE7BA")));
-        var links=new TextBox{Header="Published video links · one per line",AcceptsReturn=true,MinHeight=84,Text=S("links")};
-        panel.Children.Add(Tile(Column(Text("Platform metrics",18,true),links,
-            Text("Requires APE_YOUTUBE_API_KEY or APE_TIKTOK_TOKEN (video.list). Browser sign-ins are separate. Missing figures are shown as —.",13),
-            Btn("Refresh metrics",()=>Send("analytics",links.Text),true))));
-        if(Items("metrics").Count==0)return;
-        panel.Children.Add(Text("Highest average views by posting hour",18,true));
-        foreach(var line in Items("highlights"))panel.Children.Add(Accent(line.ToString()));
-        panel.Children.Add(Text("Local publication times   ·   Lifetime totals   ·   Last refreshed "+S("refreshed"),13));
-        foreach(var r in Items("metrics")){
-            string Count(int i)=>r[i]?.ToString()??"—";
-            panel.Children.Add(Tile(Column(Text(r[0]+"   ·   "+r[1],16,true),Text(r[2].ToString(),13),
-                Split(Text(Count(3)+" views"),Text(Count(4)+" likes"),Text(Count(5)+" comments")))));
-        }
-    }
     void Settings(StackPanel panel){
         var theme=Pick("Appearance",nav.RequestedTheme==ElementTheme.Default?"System":nav.RequestedTheme.ToString(),"System","Light","Dark");
         theme.SelectionChanged+=(_,_)=>{
@@ -231,9 +216,9 @@ internal sealed partial class Shell
             try{File.WriteAllText(themePath,nav.RequestedTheme.ToString());}catch(Exception){Notice("Could not save appearance.");}
         };
         panel.Children.Add(Tile(Column(Text("Personalisation",18,true),theme,Text("Uses your Windows accent colour and Mica where available.",13))));
-        ToggleSwitch Toggle(string title,string key)=>new(){Header=title,IsOn=Bool(key)};
-        var tray=Toggle("Close to system tray","tray");var notify=Toggle("Batch notifications","notify");
-        var updates=Toggle("Automatic update checks","update");
+        ToggleSwitch Setting(string title,string key)=>new(){Header=title,IsOn=Bool(key)};
+        var tray=Setting("Close to system tray","tray");var notify=Setting("Batch notifications","notify");
+        var updates=Setting("Automatic update checks","update");
         NumberBox Limit(string name,string key)=>new(){Header=name,Minimum=1,Maximum=100,Value=int.Parse(S(key)),SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Inline};
         var yt=Limit("YouTube","youtube");var tt=Limit("TikTok","tiktok");
         panel.Children.Add(Tile(Column(Text("Calendar limits",18,true),Text("Maximum daily attempts per destination, including jobs held for review. Manual batches and channel rules are separate.",13),
@@ -241,9 +226,27 @@ internal sealed partial class Shell
                 if(!double.IsFinite(yt.Value)||!double.IsFinite(tt.Value)){Notice("Enter a daily limit.");return;}
                 Send("settings","",new{youtube=(int)yt.Value,tiktok=(int)tt.Value,tray=tray.IsOn,notify=notify.IsOn,update=updates.IsOn});
             },true))));
-        panel.Children.Add(Tile(Column(Text("Auto Post Engine   ·   0.1.0",17,true),
-            Row(Btn("Account setup",()=>Send("setup")),Btn("Check for updates",()=>Send("update")),
-                Btn("Advanced settings",()=>Send("tools","2"))),
-            Btn("Exit app",()=>{if(!Bool("busy"))Quit();else Notice("Stop the batch before exiting.");}))));
+        var advanced=Toggle("Advanced mode",Option("advanced"));var awake=Toggle("Stay awake during jobs",Option("awake"));
+        var tags=Number("Random hashtags per video",data["options"]["randomTags"].GetValue<int>(),0,20);
+        var original=Toggle("Original hashtags",Option("originalTags"));
+        panel.Children.Add(Tile(Column(Split(advanced,awake),Split(original,tags),
+            Row(Btn("Apply",()=>Send("options","",new{advanced=advanced.IsOn,awake=awake.IsOn,randomTags=Num(tags),originalTags=original.IsOn}),true),
+            Btn("Edit hashtags.txt",()=>Send("hashtags")),Btn("Accent colour",Colour)))));
+        if(Advanced)panel.Children.Add(Tile(Column(Text("Automation and recovery",17,true),
+            Row(Btn("Automation",Preferences),Btn("Backup",()=>Send("backup")),Btn("Diagnostics",()=>Send("diagnostics"))),
+            Text(S("free")+" GB free   ·   Local queue estimate "+S("forecast")+" GB   ·   "+S("savings")+" MB recoverable"),
+            Row(Btn("Clean old files",()=>Send("cleanup")),Btn("Repair files",()=>Send("repair")),Btn("Rollback",()=>Send("rollback"))),
+            Text(S("versions"),13),Gpu())));
+        updateStatus.Text=S("updateText");
+        var updateLine=Text(S("updateText"));
+        updateStatus=updateLine;
+        var tools=Column(Text("Auto Post Engine   ·   0.3.5",17,true),
+            Row(Btn("Account setup",Accounts),Btn("Check for updates",()=>Send("check")),Btn("What’s new",Changes)),updateLine);
+        if(data["offer"].AsObject().Count>0)tools.Children.Add(Btn("Download and install",async ()=>{
+            if(await Ask("Install release?",Text("The verified installer will run when idle. Back up before downgrading."),"Continue"))Send("install");
+        },true));
+        var bottom=Row(Btn("Exit app",()=>{if(!Bool("busy"))Quit();else Notice("Stop the batch before exiting.");}));
+        if(File.Exists(Path.Combine(Home,"unins000.exe")))bottom.Children.Add(Btn("Uninstall",Uninstall));
+        tools.Children.Add(bottom);panel.Children.Add(Tile(tools));
     }
 }

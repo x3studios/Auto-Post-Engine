@@ -32,7 +32,10 @@ def preview(source, output):
     return ''
 
 
-class Bridge:
+from gui.studio import Studio
+from modules.automation import choose_date
+from modules import maintenance
+class Bridge(Studio):
     def __init__(self, window, root, smoke=False):
         self.w = window
         self.root = Path(root)
@@ -51,18 +54,9 @@ class Bridge:
         self.timer = QTimer(window)
         self.timer.timeout.connect(self.tick)
         self.timer.start(200)
+        self.init_studio()
         if smoke:
             window.scheduler.stop()
-        else:
-            QTimer.singleShot(900,self.begin)
-            self.updates = QTimer(window)
-            self.updates.timeout.connect(lambda: window._auto_check_updates() if not QApplication.activeModalWidget() else None)
-            self.updates.start(6*3600*1000)
-
-    def begin(self):
-        if not self.w.setup_complete and '--tray' not in __import__('sys').argv:
-            self.w.open_setup()
-        self.w.begin_session()
 
     def record(self, service, slot, browser, ok):
         accounts = self.plan.get('accounts',{})
@@ -89,8 +83,9 @@ class Bridge:
         self.locked = True
         try:
             w = self.w
-            if not self.root.exists() or time.time()-self.root.stat().st_mtime>90 and (
-                    not (self.root/'alive').exists() or time.time()-(self.root/'alive').stat().st_mtime>90):
+            if not self.root.exists() or (not w.background.isChecked() and not w._busy and
+                    time.time()-self.root.stat().st_mtime>90 and (
+                    not (self.root/'alive').exists() or time.time()-(self.root/'alive').stat().st_mtime>90)):
                 w._quit()
                 return
             if QApplication.activeModalWidget():
@@ -99,13 +94,14 @@ class Bridge:
             for file in commands:
                 request = json.loads(file.read_text(encoding='utf-8-sig'))
                 file.unlink()
-                self.notice = ''
+                if request["action"]!="conditions": self.notice = ""
                 self.command(**request)
             if time.monotonic()<self.next_refresh and not commands:
                 return
             self.next_refresh = time.monotonic()+1
-            if not self.smoke and not w._busy and not w._lookup and not QApplication.activeModalWidget():
-                pending = self.plan.reserve(dt.datetime.now())
+            self.pulse()
+            if not self.smoke and not self.blocked() and not w._busy and not w._lookup and not QApplication.activeModalWidget():
+                pending = self.plan.reserve(dt.datetime.now(),self.options["missed"])
                 if pending:
                     source,opts = pending
                     w._start_batch(feed=opts,scheduled_url=source)
@@ -123,13 +119,8 @@ class Bridge:
         w = self.w
         if action=='exit':
             w._quit()
-        elif action=='tools':
-            w.showNormal()
-            w._navigate(int(value))
-            w.raise_()
-            w.activateWindow()
-        elif action=='setup':
-            w.open_setup()
+        elif self.extended(action,value,args):
+            return
         elif action=='pause':
             if w._busy: w._toggle_pause()
         elif action=='stop':
@@ -150,25 +141,27 @@ class Bridge:
             opts.update(profile=args['profile'],visibility=args['visibility'])
             for key in ('title','description'):
                 if '{title}' not in opts[key]: opts[key]=''
-            self.plan.add(value,args['target'],dt.datetime.fromisoformat(args['when']),opts,int(args['jitter']))
+            when=choose_date(dt.datetime.fromisoformat(args['when']),args.get('preset','custom'),int(args.get('start',0)),int(args.get('end',24)))
+            opts.update(self.edits.get(value,{}))
+            self.plan.add(value,args['target'],when,opts,int(args['jitter']))
             self.notice='Scheduled. Keep Auto Post Engine running for automatic posting.'
         elif action=='analytics':
             if 'analytics' not in self.futures:
                 self.plan.set('links',value)
+                self.submit('audience',maintenance.audience,value)
                 self.futures['analytics']=self.pool.submit(insights.fetch,value)
                 self.notice='Refreshing platform metrics…'
         elif action=='preview':
             self.thumbnail(value)
-        elif w._busy or w._lookup:
+        elif w._busy or w._lookup or self.session:
             self.notice='Wait for the active task to finish.'
-        elif action=='update':
-            w._check_updates()
         elif action=='add':
             w.url_input.setText(value)
             w._add_to_queue()
-        elif action=='files':
-            w._choose_files()
         elif action=='run':
+            if self.hold() or (value!='none' and self.blocked()):
+                self.notice='Waiting for quiet hours or download restrictions to end.'
+                return
             set_combo_value(w.platform_combo,value)
             set_combo_value(w.visibility_combo,args['visibility'])
             set_combo_value(w.profile,args['profile'])
@@ -188,6 +181,7 @@ class Bridge:
             feed=w._new_feed(url)
             feed.update(mode=args['mode'],hours=int(args['hours']),platform=args['target'],review=True)
             w.channels.append(feed)
+            self.submit('profile:'+url,maintenance.profile,url)
             w._refresh_channels()
             w._save_config()
             self.notice='Following. Review new videos before posting.'
@@ -195,7 +189,10 @@ class Bridge:
             for i,f in enumerate(w.channels):
                 if f['url']==value:
                     w.following.setCurrentRow(i)
-                    w._pause_channel()
+                    f['enabled']=not f['enabled']
+                    if f['enabled']:f['due']=time.time()+f['hours']*3600
+                    w._refresh_channels()
+                    w._save_config()
                     break
         elif action=='accept':
             w._accept_pending()
@@ -221,6 +218,9 @@ class Bridge:
                 self.images[key]=task.result() if not task.exception() else ''
                 if not self.images[key]: self.notice='No preview available for this video.'
         queue=[w.queue_list.item(i).text() for i in range(w.queue_list.count())]
+        if self.last_queue!=queue:
+            self.plan.set('queue',queue)
+            self.last_queue=queue
         for source in queue[:20]:
             if source not in self.images and not source.startswith(('https://','http://')):
                 self.thumbnail(source)
@@ -233,7 +233,7 @@ class Bridge:
                    failed=self.plan.db.execute("SELECT count(*) FROM events WHERE status='Failed'").fetchone()[0],
                    accounts=self.plan.get('accounts',{}),restore=self.restore,toast=self.toast,
                    jobs=self.plan.entries(),youtube=self.plan.get('youtube',3),tiktok=self.plan.get('tiktok',3),
-                   feeds=[dict(url=f['url'],enabled=f['enabled'],target=f['platform'],mode=f['mode'],
+                   feeds=[dict(details=self.plan.get('profile:'+f['url'],{}),rule=f,url=f['url'],enabled=f['enabled'],target=f['platform'],mode=f['mode'],
                           due=dt.datetime.fromtimestamp(f['due']).strftime('%Y-%m-%d %H:%M')) for f in w.channels],
                    pending=w.pending,metrics=metrics,highlights=insights.highlights(metrics),
                    links=self.plan.get('links',''),refreshed=self.plan.get('refreshed',''),
@@ -241,6 +241,7 @@ class Bridge:
                    update=w.auto_update_toggle.isChecked(),notice=self.notice,
                    profile=w.profile.currentData(),visibility=w.visibility_combo.currentData(),
                    target=w.platform_combo.currentData())
+        state.update(self.extra_state())
         data=json.dumps(state)
         if data!=self.previous:
             tmp=self.root/'state.tmp'

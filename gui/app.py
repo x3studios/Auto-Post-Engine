@@ -1472,6 +1472,7 @@ class MainWindow(Desktop, QMainWindow):
             self._save_config()
 
     def _check_channels(self, manual=True):
+        if hasattr(self,"bridge") and self.bridge.blocked(): return
         if self._lookup or self._busy or QApplication.activeModalWidget():
             if manual:
                 self.feed_status.setText("Another job is active. Try again when it finishes.")
@@ -1530,6 +1531,14 @@ class MainWindow(Desktop, QMainWindow):
             return
         if any(video_key(self.queue_list.item(i).text()) == video_key(url) for i in range(self.queue_list.count())):
             self.feed_status.setText("Already in the manual queue.")
+            return
+        if hasattr(self,"bridge") and self.bridge.blocked():
+            return
+        if hasattr(self,"bridge") and feed.get("review") and self.bridge.options["minimum"]>self.queue_list.count():
+            self.queue_list.addItem(url)
+            self._update_queue_buttons()
+            self._increment_feed(feed)
+            self._save_config()
             return
         if feed.get("review"):
             self.pending.append(url)
@@ -1748,6 +1757,9 @@ class MainWindow(Desktop, QMainWindow):
         widget.setVisible(False)
 
     def _show_notice(self, notice, update_status_bar=True):
+        if hasattr(self,"bridge"):
+            self.bridge.notice=notice.text
+            return False
         """Show a notice. Title, body and status text come from one object."""
         if update_status_bar:
             self._on_status(notice.status, -1)
@@ -1984,7 +1996,7 @@ class MainWindow(Desktop, QMainWindow):
             for item in data.get("channels", []):
                 try:
                     if (isinstance(item, dict) and item["platform"] in PLATFORM_LABELS
-                            and item["mode"] in ("newest", "random") and item["hours"] in (1, 3, 6, 12, 24, 168)
+                            and item["mode"] in ("newest", "random") and isinstance(item["hours"],int) and 1 <= item["hours"] <= 720
                             and isinstance(item["due"], (int, float)) and isinstance(item["enabled"], bool)
                             and item.get("profile","default") in ("default","2","3","4","5")
                             and item.get("window","any") in ("any","6-12","12-18","18-23")
@@ -2168,6 +2180,8 @@ class MainWindow(Desktop, QMainWindow):
         config = dict(options, space=self.space.currentData(), retries=self.retries.currentData(), queue=queue, repeat=set() if feed else
                       {url for i, url in enumerate(queue) if self.queue_list.item(i).data(Qt.UserRole)})
         self._log(f"Batch started: {notices.plural(len(queue), 'item')}.")
+        if hasattr(self,"bridge"):
+            self.bridge.prepare(config)
         self._worker = threading.Thread(target=self._batch_work, args=(config,), daemon=True)
         self._worker.start()
 
@@ -2222,8 +2236,25 @@ class MainWindow(Desktop, QMainWindow):
         failed_jobs = 0
         crashed = False
         completed = False
+        from modules.automation import Prefetch,quiet,tags_for
+        defaults=config
+        pool=None
         try:
+            if config.get("parallel",1)>1:
+                pool=Prefetch(config,lambda:self.running,self.status_signal.emit,lambda:self.paused)
+            if config.get("checkSession") and "due" in config:
+                for target in targets:
+                    client=getattr(self,target)
+                    client.is_logged_in=False
+                    self.status_signal.emit("Checking "+target+" sign-in…",0)
+                    if not client.start() or not client.ensure_logged_in():
+                        failed_jobs+=1
+                        self._log("Sign-in expired. Check "+target+" before resuming.","error")
+                        return
             for i, url in enumerate(queue):
+                config=dict(defaults,**defaults.get("edits",{}).get(url,{}))
+                self.job_index=i
+                self.job_total=len(queue)
                 if not self.running:
                     break
                 self._wait_if_paused()
@@ -2259,6 +2290,11 @@ class MainWindow(Desktop, QMainWindow):
                 if local:
                     filepath = url
                     self.downloader.last_title = Path(url).stem
+                    self.downloader.last_tags = ""
+                elif pool:
+                    filepath,client=pool.get(i)
+                    self.downloader.last_title,self.downloader.last_tags=client.last_title,client.last_tags
+                    self.downloader.last_error=client.last_error
                 else:
                     for attempt in range(config["retries"]+1):
                         if not self.running:
@@ -2292,6 +2328,9 @@ class MainWindow(Desktop, QMainWindow):
                     if self.db.has_content(fingerprint, platform if config.get("calendar_id") else None):
                         self._log("Skipped identical video already in history.")
                         continue
+                if "tagFile" in config:
+                    config["tags"]=tags_for(config["tags"],self.downloader.last_tags if config["originalTags"] else "",
+                                             config["tagFile"],config["randomTags"])
                 video_title = resolve_title(self.downloader.last_title, config["title"])
                 self._log(f"Title: {video_title}")
                 self._log(f"Source: {os.path.basename(filepath)}")
@@ -2339,6 +2378,10 @@ class MainWindow(Desktop, QMainWindow):
                             part_label = f"Part {j+1}/{len(parts)}" if len(parts) > 1 else "Video"
                             youtube_title = part_title(video_title, j+1, len(parts), 100)
                             target_name = target_names.get(target, target)
+                            while self.running and quiet(config):
+                                self.status_signal.emit("Waiting for quiet hours to end…",-1)
+                                time.sleep(1)
+                            if not self.running: break
                             checkpoint(i, f"upload-{target}")
                             self.status_signal.emit(
                                 f"Uploading {part_label} to {target_name}...",
@@ -2369,6 +2412,8 @@ class MainWindow(Desktop, QMainWindow):
                             if not self.running:
                                 break
                             if ok:
+                                if hasattr(self,"bridge") and getattr(uploader,"published_url",""):
+                                    self.bridge.linked.put(uploader.published_url)
                                 self._log(f"Uploaded {part_label} to {target_name}.", "success")
                             else:
                                 failed += 1
@@ -2433,6 +2478,7 @@ class MainWindow(Desktop, QMainWindow):
         finally:
             self.running = False
             self.paused = False
+            if pool: pool.stop()
             if completed and "due" not in config:
                 self.state.clear_state()
             self._batch_summary = {
@@ -2551,7 +2597,14 @@ def main():
     if "--bridge" in sys.argv:
         from gui.bridge import Bridge
         app.setQuitOnLastWindowClosed(False)
-        Bridge(window,sys.argv[sys.argv.index("--bridge")+1],"--smoke-test" in sys.argv)
+        from PySide6.QtCore import QLockFile
+        root=Path(sys.argv[sys.argv.index("--bridge")+1])
+        lock=QLockFile(str(root/"engine.lock"))
+        lock.setStaleLockTime(0)
+        if not lock.tryLock(0): return
+        Bridge(window,root,"--smoke-test" in sys.argv)
+        (root/"engine.pid").write_text(str(os.getpid()))
+        app.aboutToQuit.connect(lambda:(root/"engine.pid").unlink(missing_ok=True))
         sys.exit(app.exec())
     if "--smoke-test" in sys.argv and app.platformName()=="offscreen":
         window.show()

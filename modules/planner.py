@@ -71,9 +71,19 @@ class Planner:
                 for i,s,t,d,state,o in self.db.execute(
                     "SELECT id,source,target,due,state,options FROM jobs WHERE state!='Cancelled' ORDER BY due")]
 
-    def reserve(self, now):
+    def reserve(self, now, missed="catch up"):
+
         with self.db:
             self.db.execute('BEGIN IMMEDIATE')
+            if missed in ("skip","reschedule"):
+                cutoff=(now-dt.timedelta(minutes=15)).isoformat(" ","seconds")
+                for job,due in self.db.execute("SELECT id,due FROM jobs WHERE state='Pending' AND due<?",(cutoff,)).fetchall():
+                    if missed=="skip":
+                        self.db.execute("UPDATE jobs SET state='Skipped' WHERE id=?",(job,))
+                    else:
+                        next_time=dt.datetime.combine(now.date(),dt.datetime.fromisoformat(due).time())
+                        if next_time<=now: next_time+=dt.timedelta(days=1)
+                        self.db.execute("UPDATE jobs SET due=? WHERE id=?",(next_time.isoformat(" ","seconds"),job))
             for job,source,target,opts in self.db.execute(
                     "SELECT id,source,target,options FROM jobs WHERE state='Pending' AND due<=? ORDER BY due,id",
                     (now.isoformat(' ','seconds'),)):
