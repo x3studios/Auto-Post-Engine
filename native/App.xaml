@@ -6,11 +6,31 @@
    <ResourceDictionary.MergedDictionaries>
     <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls"/>
    </ResourceDictionary.MergedDictionaries>
+   <Style x:Key="ChromeButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="CornerRadius" Value="5"/>
+   </Style>
+   <Style x:Key="SelectedEntry" TargetType="Button" BasedOn="{StaticResource ChromeButton}">
+    <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}"/>
+   </Style>
+   <Style x:Key="WindowSurface" TargetType="Grid">
+    <Setter Property="Background" Value="{ThemeResource ApplicationPageBackgroundThemeBrush}"/>
+   </Style>
+   <Style x:Key="Indicator" TargetType="Border">
+    <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}"/>
+    <Setter Property="CornerRadius" Value="4"/>
+   </Style>
+   <Style x:Key="Track" TargetType="Border">
+    <Setter Property="Background" Value="{ThemeResource ControlStrongFillColorDefaultBrush}"/>
+    <Setter Property="CornerRadius" Value="10"/>
+   </Style>
    <Style TargetType="Border" x:Key="Tile">
     <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
     <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
     <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="CornerRadius" Value="8"/>
     <Setter Property="Padding" Value="18,15"/>
    </Style>
    <Style TargetType="TextBlock" x:Key="Emphasis">

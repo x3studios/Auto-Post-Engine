@@ -39,14 +39,14 @@ internal sealed partial class Shell
         if(!uint.TryParse(hex,System.Globalization.NumberStyles.HexNumber,null,out var rgb))return;
         var color=Windows.UI.Color.FromArgb(255,(byte)(rgb>>16),(byte)(rgb>>8),(byte)rgb);
         foreach(string key in new[]{"AccentFillColorDefaultBrush","AccentFillColorSecondaryBrush","AccentTextFillColorPrimaryBrush"})
-            nav.Resources[key]=new SolidColorBrush(color);
+            chrome.Root.Resources[key]=new SolidColorBrush(color);
     }
     async Task<bool> Ask(string title,FrameworkElement body,string ok="Save",string close="Cancel",TextBox verify=null){
         if(dialog||nav.XamlRoot==null)return false;
         dialog=true;
         try{
             var d=new ContentDialog{Title=title,Content=new ScrollViewer{Content=body,MaxHeight=Math.Max(220,nav.ActualHeight-230)},
-                PrimaryButtonText=ok,CloseButtonText=close,XamlRoot=nav.XamlRoot,RequestedTheme=nav.RequestedTheme};
+                PrimaryButtonText=ok,CloseButtonText=close,XamlRoot=nav.XamlRoot,RequestedTheme=chrome.Root.RequestedTheme};
             if(verify!=null){
                 d.IsPrimaryButtonEnabled=false;
                 verify.TextChanged+=(_,_)=>d.IsPrimaryButtonEnabled=verify.Text=="UNINSTALL";
@@ -97,7 +97,7 @@ internal sealed partial class Shell
         var notes=Column();
         foreach(var file in Directory.GetFiles(dir,"v*.md").OrderByDescending(x=>x))
             notes.Children.Add(new Expander{Header=Path.GetFileNameWithoutExtension(file),
-                HorizontalAlignment=HorizontalAlignment.Stretch,IsExpanded=file.EndsWith("v0.3.5.md"),
+                HorizontalAlignment=HorizontalAlignment.Stretch,IsExpanded=file.EndsWith("v0.3.6.md"),
                 Content=Text(File.ReadAllText(file).Replace("**","").Replace("## ",""))});
         await Ask("What’s new",notes,"","Close");
     }

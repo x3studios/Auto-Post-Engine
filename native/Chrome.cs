@@ -19,7 +19,14 @@ using Windows.Graphics;
 namespace Studio;
 internal sealed partial class Shell
 {
-    readonly Grid rail=new(){Width=202,HorizontalAlignment=HorizontalAlignment.Left};
+    readonly WindowFrame chrome;
+    readonly List<Border> indicators=new();
+    readonly AutoSuggestBox find=new(){PlaceholderText="Search pages and help",VerticalAlignment=VerticalAlignment.Center,Visibility=Visibility.Collapsed};
+    Button searchButton,miniButton,helpButton,pauseMini;
+    SizeInt32 savedSize;
+    bool maximized;
+    readonly TextBlock miniHeading=Text("Ready",16,true),miniPct=Accent("",15),miniEta=Text("",12);
+    readonly Grid rail=new(){Width=224,HorizontalAlignment=HorizontalAlignment.Left};
     readonly List<Button> entries=new();
     readonly DispatcherTimer motion=new(){Interval=TimeSpan.FromMilliseconds(16)};
     readonly DispatcherTimer dismiss=new(){Interval=TimeSpan.FromSeconds(7)};
@@ -29,7 +36,7 @@ internal sealed partial class Shell
     readonly TextBlock miniText=Text("",15,true);
     readonly ProgressBar miniProgress=new(){Minimum=0,Maximum=100};
     readonly Grid compact=new(){Padding=new Thickness(16),Visibility=Visibility.Collapsed};
-    double goal=202;
+    double goal=224;
     bool detached,mini,reduced,dialog,guardShown;
     ScrollViewer entering;
     string condition="",lastClipboard="";
@@ -39,9 +46,17 @@ internal sealed partial class Shell
     bool Option(string key)=>data["options"][key].GetValue<bool>();
     void BuildChrome(Grid body){
         reduced=!new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
-        var top=new Grid{Height=48,Padding=new Thickness(12,0,155,0),ColumnSpacing=10};
-        var title=Row(new Image{Source=new BitmapImage(new Uri(Path.Combine(Home,"icon.png"))),Width=24,Height=24},Text("Auto Post Engine",14,true));
-        var find=new AutoSuggestBox{PlaceholderText="Search pages and help",QueryIcon=new SymbolIcon(Symbol.Find),Width=245,VerticalAlignment=VerticalAlignment.Center};
+        searchButton=WindowFrame.IconButton("\uE721","Search",()=>Search(find.Visibility!=Visibility.Visible));
+        miniButton=WindowFrame.IconButton("\uE8A7","Mini mode",Mini);
+        helpButton=WindowFrame.IconButton("\uE897","Help",()=>Help(""));
+        foreach(var element in new UIElement[]{find,searchButton,miniButton,helpButton})chrome.Commands.Children.Add(element);
+        find.KeyDown+=(_,e)=>{
+            if(e.Key==Windows.System.VirtualKey.Escape){Search(false);searchButton.Focus(FocusState.Keyboard);e.Handled=true;}
+        };
+        find.LostFocus+=(_,_)=>DispatcherQueue.TryEnqueue(()=>{
+            if(find.FocusState==FocusState.Unfocused && !find.IsSuggestionListOpen &&
+               searchButton.FocusState==FocusState.Unfocused)Search(false);
+        });
         string[] search=names.Concat(new[]{"Accounts","Help","What’s new","Mini mode"}).ToArray();
         find.TextChanged+=(_,e)=>{if(e.Reason==AutoSuggestionBoxTextChangeReason.UserInput)
             find.ItemsSource=search.Where(x=>x.Contains(find.Text,StringComparison.OrdinalIgnoreCase)).ToArray();};
@@ -51,60 +66,57 @@ internal sealed partial class Shell
             int idx=Array.FindIndex(names,x=>x.Equals(query,StringComparison.OrdinalIgnoreCase));
             if(idx>=0)Go(idx);else if(query=="Accounts")Accounts();else if(query=="Mini mode")Mini();
             else if(query=="What’s new")Changes();else Help(query=="Help"?"":query);
-            find.Text="";
+            Search(false);
         };
-        var controls=Row(find,Btn("Mini",Mini),Btn("Help",()=>Help("")));
-        top.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
-        top.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-        top.Children.Add(title);Grid.SetColumn(controls,1);top.Children.Add(controls);
-        var frame=new Grid();
-        frame.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-        frame.RowDefinitions.Add(new RowDefinition());
-        frame.Children.Add(top);
         var split=Split(rail,body);
         split.ColumnSpacing=0;split.ColumnDefinitions[0].Width=GridLength.Auto;
-        Grid.SetRow(split,1);frame.Children.Add(split);
-        var list=Column();list.Spacing=5;list.Margin=new Thickness(8,12,8,0);
-        rail.Children.Add(list);
+        var list=Column();list.Spacing=4;list.Margin=new Thickness(8,8,8,10);
+        rail.Children.Add(new ScrollViewer{Content=list,HorizontalScrollMode=ScrollMode.Disabled,
+            HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
         void Entry(string icon,string text,Action click){
             var button=Btn("",click);
             button.HorizontalAlignment=HorizontalAlignment.Stretch;button.HorizontalContentAlignment=HorizontalAlignment.Left;
-            button.Padding=new Thickness(10,10,0,10);
+            button.Padding=new Thickness(11,0,0,0);button.Height=40;button.Style=StyleFor("ChromeButton");
             var caption=Text(text);caption.TextWrapping=TextWrapping.NoWrap;
-            var row=Row(new FontIcon{Glyph=icon,Width=20,FontSize=17},caption);row.Spacing=16;
+            var row=Row(new FontIcon{Glyph=icon,Width=20,FontSize=16},caption);row.Spacing=13;
             button.Content=row;
             ToolTipService.SetToolTip(button,new ToolTip{Content=text,Placement=PlacementMode.Right});
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,text);
-            list.Children.Add(button);entries.Add(button);
+            var indicator=new Border{Style=StyleFor("Indicator"),Width=3,Height=18,IsHitTestVisible=false,
+                HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center,Visibility=Visibility.Collapsed};
+            var item=new Grid();item.Children.Add(button);item.Children.Add(indicator);
+            list.Children.Add(item);entries.Add(button);indicators.Add(indicator);
         }
-        Entry("\uE700","Navigation",()=>{goal=goal>100?58:202;motion.Start();});
+        Entry("\uE700","Navigation",()=>{goal=goal>100?58:224;motion.Start();});
         for(int i=0;i<names.Length;i++){int index=i;Entry(icons[i],names[i],()=>Go(index));}
         Entry("\uE77B","Accounts",()=>{if(data!=null) Accounts();});
-        frame.SizeChanged+=(_,e)=>{if(e.NewSize.Width<910 && goal>100){goal=58;motion.Start();}};
-        compact.Children.Add(Column(miniText,miniProgress,Row(Btn("Pause / resume",()=>Send("pause")),Btn("Full window",Mini))));
-        nav.Children.Add(frame);nav.Children.Add(compact);
-        Content=nav;
-        if(AppWindowTitleBar.IsCustomizationSupported()){
-            ExtendsContentIntoTitleBar=true;SetTitleBar(title);
-            AppWindow.TitleBar.ButtonBackgroundColor=Microsoft.UI.Colors.Transparent;
-            AppWindow.TitleBar.ButtonInactiveBackgroundColor=Microsoft.UI.Colors.Transparent;
-        }
-        frame.SizeChanged+=(_,e)=>{
-            find.Width=e.NewSize.Width<800?150:245;
-            controls.Visibility=e.NewSize.Width<600?Visibility.Collapsed:Visibility.Visible;
+        nav.Children.Add(split);nav.Children.Add(compact);
+        nav.SizeChanged+=(_,e)=>{
+            if(!mini && e.NewSize.Width<910 && goal>100){goal=58;motion.Start();}
+            find.Width=Math.Clamp(e.NewSize.Width-410,120,276);
         };
+        BuildMini();
         motion.Tick+=(_,_)=>Step();
         dismiss.Tick+=(_,_)=>{dismiss.Stop();info.IsOpen=false;};
         if(File.Exists(Path.Combine(Home,"accent.txt")))ApplyAccent(File.ReadAllText(Path.Combine(Home,"accent.txt")));
         Go(0);
         if(!smoke)Clipboard.ContentChanged+=ClipboardChanged;
     }
+    void Search(bool open){
+        if(!open){find.IsSuggestionListOpen=false;find.Text="";}
+        find.Visibility=open?Visibility.Visible:Visibility.Collapsed;
+        ((FontIcon)searchButton.Content).Glyph=open?"\uE711":"\uE721";
+        string name=open?"Close search":"Search";
+        ToolTipService.SetToolTip(searchButton,name);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(searchButton,name);
+        if(open)find.Focus(FocusState.Programmatic);
+    }
     void Go(int i){
         page=names[i];
         for(int n=0;n<entries.Count;n++){
-            var b=entries[n];
-            b.Style=StyleFor(n==i+1?"AccentButtonStyle":"DefaultButtonStyle");
-            b.Opacity=n==i+1?1:.87;
+            bool selected=n==i+1;
+            entries[n].Style=StyleFor(selected?"SelectedEntry":"ChromeButton");
+            indicators[n].Visibility=selected?Visibility.Visible:Visibility.Collapsed;
         }
         if(data!=null)Render(true);
     }
@@ -138,17 +150,50 @@ internal sealed partial class Shell
         }
         if(!more)motion.Stop();
     }
+    void BuildMini(){
+        miniText.FontSize=13;miniText.Opacity=.78;miniText.FontWeight=Microsoft.UI.Text.FontWeights.Normal;
+        miniText.MaxLines=2;miniText.TextTrimming=TextTrimming.CharacterEllipsis;
+        var head=Split(miniHeading,miniPct);
+        head.ColumnDefinitions[1].Width=GridLength.Auto;
+        pauseMini=WindowFrame.IconButton("\uE769","Pause",()=>Send("pause"));
+        var line=Split(miniEta,pauseMini);line.ColumnDefinitions[1].Width=GridLength.Auto;
+        var panel=Column(head,miniText,miniProgress,line);
+        panel.Spacing=10;
+        compact.Padding=new Thickness(14,2,14,14);
+        compact.Children.Add(Tile(panel));
+    }
+    void RefreshMini(){
+        bool busy=Bool("busy"),paused=Bool("paused");
+        miniHeading.Text=!busy?"Ready":paused?"Paused":"Batch in progress";
+        miniText.Text=S("status");
+        miniPct.Text=busy?S("percent"):"";
+        miniEta.Text=busy&&!paused&&S("eta")!=""?S("eta"):Items("queue").Count+" in queue";
+        miniProgress.Value=int.TryParse(S("percent").TrimEnd('%'),out int n)?Math.Clamp(n,0,100):0;
+        miniProgress.IsPaused=paused;
+        pauseMini.IsEnabled=busy;
+        ((FontIcon)pauseMini.Content).Glyph=paused?"\uE768":"\uE769";
+        ToolTipService.SetToolTip(pauseMini,paused?"Resume":"Pause");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(pauseMini,paused?"Resume":"Pause");
+    }
     void Mini(){
         if(data==null)return;
-        mini=!mini;
+        Search(false);mini=!mini;
+        var p=AppWindow.Presenter as OverlappedPresenter;
+        if(mini){
+            maximized=p?.State==OverlappedPresenterState.Maximized;
+            if(maximized)p.Restore();
+            savedSize=AppWindow.Size;
+        }
         nav.Children[0].Visibility=mini?Visibility.Collapsed:Visibility.Visible;
         compact.Visibility=mini?Visibility.Visible:Visibility.Collapsed;
-        if(AppWindow.Presenter is OverlappedPresenter p){p.Restore();p.IsAlwaysOnTop=mini;}
-        if(AppWindowTitleBar.IsCustomizationSupported()){
-            ExtendsContentIntoTitleBar=!mini;
-            if(!mini)SetTitleBar((UIElement)((Grid)((Grid)nav.Children[0]).Children[0]).Children[0]);
-        }
-        AppWindow.Resize(mini?new SizeInt32(490,245):new SizeInt32(1160,820));
+        searchButton.Visibility=helpButton.Visibility=mini?Visibility.Collapsed:Visibility.Visible;
+        ((FontIcon)miniButton.Content).Glyph=mini?"\uE740":"\uE8A7";
+        string label=mini?"Full window":"Mini mode";
+        ToolTipService.SetToolTip(miniButton,label);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(miniButton,label);
+        if(p!=null){p.IsAlwaysOnTop=mini;p.IsMaximizable=!mini;p.IsResizable=!mini;}
+        if(mini){RefreshMini();chrome.Size(426,240);}
+        else{AppWindow.Resize(savedSize);if(maximized)p?.Maximize();}
     }
     static void Copy(string text){
         var pack=new DataPackage();pack.SetText(text);Clipboard.SetContent(pack);
@@ -183,7 +228,8 @@ internal sealed partial class Shell
     }
     async void UpdateChrome(JsonNode old){
         updateStatus.Text=S("updateText");
-        miniText.Text=Short(S("status"));miniProgress.Value=int.TryParse(S("percent").TrimEnd('%'),out int n)?n:0;
+        RefreshMini();
+        int n=(int)miniProgress.Value;
         SetThreadExecutionState(Bool("busy")&&Option("awake")?0x80000001u:0x80000000u);
         TaskProgress(Bool("busy"),n);
         if(old!=null && data["free"].GetValue<double>()<Math.Max(2,data["forecast"].GetValue<double>()) &&
@@ -193,8 +239,8 @@ internal sealed partial class Shell
             CheckConditions();
             if(data["free"].GetValue<double>()<Math.Max(2,data["forecast"].GetValue<double>()))Notice("Low storage. Free space before starting a batch.");
             var marker=Path.Combine(Home,"last-version.txt");
-            bool updated=!File.Exists(marker)||File.ReadAllText(marker)!="0.3.5";
-            try{File.WriteAllText(marker,"0.3.5");}catch(IOException){}
+            bool updated=!File.Exists(marker)||File.ReadAllText(marker)!="0.3.6";
+            try{File.WriteAllText(marker,"0.3.6");}catch(IOException){}
             if(!hidden){if(Bool("first"))Accounts();else if(updated)Changes();}
         }
         if(S("hold")=="")guardShown=false;

@@ -1,6 +1,6 @@
 ; Inno Setup script for Auto Post Engine
 #ifndef MyAppVersion
-  #define MyAppVersion "0.3.5"
+  #define MyAppVersion "0.3.6"
 #endif
 
 #define MyAppName "Auto Post Engine"
@@ -43,6 +43,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "..\dist\AutoPostEngine\hashtags.txt"; DestDir: "{app}"; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "..\dist\AutoPostEngine\*"; DestDir: "{app}"; Excludes: "bin\*,hashtags.txt"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{src}\Desktop\*"; DestDir: "{app}"; Flags: external ignoreversion recursesubdirs createallsubdirs
 Source: "{src}\ffmpeg.exe"; DestDir: "{app}\bin"; Flags: external ignoreversion
 Source: "{src}\ffprobe.exe"; DestDir: "{app}\bin"; Flags: external ignoreversion
 

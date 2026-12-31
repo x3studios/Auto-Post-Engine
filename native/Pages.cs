@@ -226,10 +226,10 @@ internal sealed partial class Shell
         }
     }
     void Settings(StackPanel panel){
-        var theme=Pick("Appearance",nav.RequestedTheme==ElementTheme.Default?"System":nav.RequestedTheme.ToString(),"System","Light","Dark");
+        var theme=Pick("Appearance",chrome.Root.RequestedTheme==ElementTheme.Default?"System":chrome.Root.RequestedTheme.ToString(),"System","Light","Dark");
         theme.SelectionChanged+=(_,_)=>{
-            nav.RequestedTheme=new[]{ElementTheme.Default,ElementTheme.Light,ElementTheme.Dark}[theme.SelectedIndex];
-            try{File.WriteAllText(themePath,nav.RequestedTheme.ToString());}catch(Exception){Notice("Could not save appearance.");}
+            chrome.Root.RequestedTheme=new[]{ElementTheme.Default,ElementTheme.Light,ElementTheme.Dark}[theme.SelectedIndex];
+            try{File.WriteAllText(themePath,chrome.Root.RequestedTheme.ToString());}catch(Exception){Notice("Could not save appearance.");}
         };
         panel.Children.Add(Tile(Column(Text("Personalisation",18,true),theme,Text("Uses your Windows accent colour and Mica where available.",13))));
         ToggleSwitch Setting(string title,string key)=>new(){Header=title,IsOn=Bool(key)};
@@ -258,7 +258,7 @@ internal sealed partial class Shell
         updateStatus.Text=S("updateText");
         var updateLine=Text(S("updateText"));
         updateStatus=updateLine;
-        var tools=Column(Text("Auto Post Engine   ·   0.3.5",17,true),
+        var tools=Column(Text("Auto Post Engine   ·   0.3.6",17,true),
             Row(Btn("Account setup",Accounts),Btn("Check for updates",()=>Send("check")),Btn("What’s new",Changes)),updateLine);
         if(data["offer"].AsObject().Count>0)tools.Children.Add(Btn("Download and install",async ()=>{
             if(await Ask("Install release?",Text("The verified installer will run when idle. Back up before downgrading."),"Continue"))Send("install");

@@ -21,6 +21,7 @@ public partial class App : Application
     Mutex singleton;
     public App() {
         UnhandledException+=(_,e)=>{
+            if(Environment.GetCommandLineArgs().Contains("--install-bundle"))SetupWindow.Fail(e.Exception);
             if(Environment.GetCommandLineArgs().Contains("--smoke-test"))
                 File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"native-error.txt"),e.Exception.ToString());
         };
@@ -28,6 +29,11 @@ public partial class App : Application
     }
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        if(Environment.GetCommandLineArgs().Contains("--install-bundle")){
+            try{window=new SetupWindow();}
+            catch(Exception error){SetupWindow.Fail(error);Exit();}
+            return;
+        }
         singleton=new Mutex(true,@"Local\x3studios.AutoPostEngine",out bool first);
         if (!first) { File.WriteAllText(Shell.Wake,""); Exit(); return; }
         try{ window=new Shell(); }
@@ -64,14 +70,12 @@ internal sealed partial class Shell : Window
 
     public Shell()
     {
-        Title="Auto Post Engine";
-        AppWindow.Resize(new SizeInt32(1160,820));
-        AppWindow.SetIcon(Path.Combine(Home,"app.ico"));
-        if (Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
-            SystemBackdrop=new MicaBackdrop();
-        if (File.Exists(themePath) && Enum.TryParse<ElementTheme>(File.ReadAllText(themePath),out var theme))
-            nav.RequestedTheme=theme;
-        var body=new Grid{Padding=new Thickness(26,18,26,12),RowSpacing=10};
+        var theme=ElementTheme.Default;
+        if(File.Exists(themePath))Enum.TryParse(File.ReadAllText(themePath),out theme);
+        chrome=new WindowFrame(this,"Auto Post Engine",theme);
+        chrome.Size(1160,810,true);
+        chrome.Surface.Children.Add(nav);
+        var body=new Grid{Padding=new Thickness(32,12,32,16),RowSpacing=10};
         foreach(var size in new[]{GridLength.Auto,new GridLength(1,GridUnitType.Star),GridLength.Auto})
             body.RowDefinitions.Add(new RowDefinition{Height=size});
         body.Children.Add(info);
@@ -203,7 +207,21 @@ internal sealed partial class Shell : Window
                 for(int frame=0;frame<40;frame++)Step();
                 if(rail.Width!=goal || entering!=null || page!="Queue")throw new Exception("Transition did not settle");
 
-                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.3.5");
+                if(indicators.Count(b=>b.Visibility==Visibility.Visible)!=1 || indicators[2].Visibility!=Visibility.Visible)
+                    throw new Exception("Wrong active navigation marker");
+                if(find.Visibility!=Visibility.Collapsed)throw new Exception("Search opened unexpectedly");
+                Search(true);nav.UpdateLayout();
+                if(find.Visibility!=Visibility.Visible)throw new Exception("Search failed to expand");
+                Search(false);
+                if(searchButton.Height!=miniButton.Height || miniButton.Height!=helpButton.Height)
+                    throw new Exception("Title bar actions are misaligned");
+                Mini();nav.UpdateLayout();
+                if(compact.Visibility!=Visibility.Visible || chrome.Commands.Visibility!=Visibility.Visible ||
+                   miniButton.Visibility!=Visibility.Visible || searchButton.Visibility!=Visibility.Collapsed)
+                    throw new Exception("Mini mode lost its title bar");
+                Mini();nav.UpdateLayout();
+                if(nav.Children[0].Visibility!=Visibility.Visible)throw new Exception("Full workspace did not return");
+                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.3.6");
                 Quit();return;
             }
             string keys=page switch{
@@ -226,8 +244,10 @@ internal sealed partial class Shell : Window
     }
     void Render(bool animate){
         counters.Clear();
-        var panel=Column(Text(page,29,true));
-        panel.Spacing=14;
+        var panel=Column(Text(page,28,true));
+        panel.MaxWidth=1100;
+        panel.HorizontalAlignment=HorizontalAlignment.Stretch;
+        panel.Spacing=10;
         switch(page){
             case "Dashboard": Dashboard(panel);break;
             case "Queue": QueuePage(panel);break;

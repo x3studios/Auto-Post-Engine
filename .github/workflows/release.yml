@@ -37,11 +37,11 @@ jobs:
           pyinstaller --noconfirm --clean --windowed --name AutoPostEngine --icon installer/icon.ico --add-data "VERSION;." --collect-all yt_dlp --collect-all selenium main.py
           if ($LASTEXITCODE -ne 0) { throw "Packaging failed" }
           Rename-Item dist/AutoPostEngine/AutoPostEngine.exe Engine.exe
-          Copy-Item dist/native/* dist/AutoPostEngine/ -Recurse -Force
-          Copy-Item installer/icon.ico dist/AutoPostEngine/app.ico
+          Copy-Item icon.png,VERSION dist/native/
+          Copy-Item installer/icon.ico dist/native/app.ico
           New-Item -ItemType Directory -Force -Path dist/AutoPostEngine/bin | Out-Null
           Copy-Item bin/ffmpeg.exe,bin/ffprobe.exe dist/AutoPostEngine/bin/
-          Copy-Item icon.png,VERSION,LICENSE dist/AutoPostEngine/
+          Copy-Item LICENSE dist/AutoPostEngine/
           Copy-Item releases dist/AutoPostEngine/releases -Recurse
           Copy-Item hashtags.txt dist/AutoPostEngine/
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
@@ -64,7 +64,8 @@ jobs:
           }
           if ($test.ExitCode -ne 0) { Get-Content dist/test-error.txt -ErrorAction SilentlyContinue; throw "Installer smoke test failed: $($test.ExitCode)" }
           Remove-Item "dist/AutoPostEngine-$v-TestSetup.exe"
-          foreach ($file in @('AutoPostEngine.exe','Engine.exe','bin/ffmpeg.exe','bin/ffprobe.exe')) {
+          if ((Get-FileHash dist/smoke/AutoPostEngine.exe).Hash -ne (Get-FileHash dist/native/AutoPostEngine.exe).Hash) { throw "Wrong desktop runtime" }
+          foreach ($file in @('Engine.exe','bin/ffmpeg.exe','bin/ffprobe.exe')) {
             if ((Get-FileHash "dist/smoke/$file").Hash -ne (Get-FileHash "dist/AutoPostEngine/$file").Hash) { throw "Wrong file: $file" }
           }
           Get-Item "dist/AutoPostEngine-$v-Setup.exe" | ForEach-Object { Write-Host "Setup bytes $($_.Length)" }
