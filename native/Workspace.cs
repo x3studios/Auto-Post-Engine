@@ -12,13 +12,13 @@ namespace Studio;
 internal sealed partial class Shell
 {
     static Expander Fold(string title,string glyph,FrameworkElement content,string caption=""){
-        var label=Column(Text(title,14,true));label.Spacing=4;label.VerticalAlignment=VerticalAlignment.Center;
-        if(caption!="")label.Children.Add(Text(caption,12));
+        var label=Column(Text(title,14));label.Spacing=2;label.VerticalAlignment=VerticalAlignment.Center;
+        if(caption!="")label.Children.Add(Text(caption,13));
         var header=Split(new Outline(glyph),label);
         header.ColumnDefinitions[0].Width=GridLength.Auto;
         header.MinHeight=caption==""?44:60;
-        header.Margin=new Thickness(8,4,8,4);
-        return new Expander{Header=header,Content=content,CornerRadius=new CornerRadius(12),
+        header.Margin=new Thickness(8,2,8,2);
+        return new Expander{Header=header,Content=content,CornerRadius=new CornerRadius(4),
             HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
     }
     static readonly string[] widgets={"Overview","Coming up","Recent videos","This week","Storage","Activity"};

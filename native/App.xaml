@@ -27,7 +27,7 @@
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderBrush" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
-    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="CornerRadius" Value="4"/>
    </Style>
    <Style x:Key="SelectedEntry" TargetType="Button" BasedOn="{StaticResource ChromeButton}">
     <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}"/>
@@ -47,7 +47,7 @@
     <Setter Property="Background" Value="{ThemeResource CardSurface}"/>
     <Setter Property="BorderBrush" Value="{ThemeResource CardEdge}"/>
     <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="CornerRadius" Value="4"/>
     <Setter Property="Padding" Value="16"/>
    </Style>
    <Style TargetType="TextBlock" x:Key="Emphasis">

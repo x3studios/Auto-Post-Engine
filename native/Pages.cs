@@ -39,7 +39,7 @@ internal sealed partial class Shell
         return grid;
     }
     static Button Btn(string text,Action click,bool primary=false){
-        var b=new Button{Content=text,Padding=new Thickness(10,4,10,4),HorizontalAlignment=HorizontalAlignment.Left,MinWidth=44,MinHeight=44,CornerRadius=new CornerRadius(8),VerticalAlignment=VerticalAlignment.Bottom};
+        var b=new Button{Content=text,Padding=new Thickness(10,4,10,4),HorizontalAlignment=HorizontalAlignment.Left,MinWidth=44,MinHeight=44,CornerRadius=new CornerRadius(4),VerticalAlignment=VerticalAlignment.Bottom};
         if(primary)b.Style=StyleFor("AccentButtonStyle");
         b.Click+=(_,_)=>click();return b;
     }
@@ -246,13 +246,14 @@ internal sealed partial class Shell
         }
     }
     void Settings(StackPanel panel){
+        panel.Spacing=4;
         sections.Clear();
         FrameworkElement Reset(FrameworkElement control,Action restore){
             var reset=WindowFrame.IconButton("\uE777","Reset to default",restore);
             control.MinHeight=56;reset.VerticalAlignment=VerticalAlignment.Bottom;
             var line=Split(control,reset);line.ColumnDefinitions[1].Width=GridLength.Auto;return line;
         }
-        var search=localSearch=new TextBox{MaxWidth=320,HorizontalAlignment=HorizontalAlignment.Left,VerticalContentAlignment=VerticalAlignment.Center,MinHeight=36,PlaceholderText="Find a setting",CornerRadius=new CornerRadius(8)};
+        var search=localSearch=new TextBox{MaxWidth=320,Margin=new Thickness(0,0,0,12),HorizontalAlignment=HorizontalAlignment.Left,VerticalContentAlignment=VerticalAlignment.Center,MinHeight=36,PlaceholderText="Find a setting",CornerRadius=new CornerRadius(4)};
         panel.SizeChanged+=(_,e)=>search.Width=Math.Min(320,e.NewSize.Width);
         panel.Children.Add(search);
         search.TextChanged+=(_,_)=>{
