@@ -225,7 +225,7 @@ class WindowTests(unittest.TestCase):
         w._unfollow()
         self.assertFalse(w.channels)
 
-    @patch("modules.channels.yt_dlp.YoutubeDL")
+    @patch("yt_dlp.YoutubeDL")
     def test_channel_identities(self, ydl):
         client = ydl.return_value.__enter__.return_value
         client.extract_info.return_value = {"entries": [{"id": "abcdefghijk"}, {"id": "12345678901"}]}

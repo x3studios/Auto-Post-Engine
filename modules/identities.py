@@ -31,7 +31,7 @@ def sign_out(client, slot):
     if client.PROFILE not in ('youtube','tiktok') or slot not in ('default','2','3','4','5'):
         raise ValueError('Invalid service or slot.')
     client.close()
-    root = Path(data_dir())/'browser_profiles'
+    root = Path(data_dir()).resolve()/'browser_profiles'
     target = root/(client.PROFILE + ('' if slot=='default' else '-'+slot))
     if root.resolve()!=root or target.resolve()!=target:
         raise OSError('Linked browser profile')
