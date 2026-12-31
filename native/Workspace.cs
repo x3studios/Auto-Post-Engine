@@ -47,7 +47,7 @@ internal sealed partial class Shell
             b.Style=StyleFor("ChromeButton");b.Padding=new Thickness(6);
             ToolTipService.SetToolTip(b,label);row.Children.Add(b);
         }
-        return Tile(Column(Text("Posts in the last 7 days",18,true),row,result));
+        return DashboardCard(Text("Posts in the last 7 days",20,true),row,result);
     }
     FrameworkElement RecentVideos(){
         var row=Row();
@@ -58,9 +58,9 @@ internal sealed partial class Shell
             var title=Text(v[1]?.ToString()??src,13,true);title.MaxLines=2;title.Width=150;title.TextTrimming=TextTrimming.CharacterEllipsis;
             b.Content=Column(Preview(file,150),title,Text(File.Exists(file)?"Play output":"Copy source",12));row.Children.Add(b);
         }
-        if(row.Children.Count==0)return Empty("\uE714","Recent videos","Finished videos appear here.");
-        return Tile(Column(Text("Recent videos",18,true),new ScrollViewer{Content=row,HorizontalScrollMode=ScrollMode.Enabled,
-            HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollMode=ScrollMode.Disabled}));
+        if(row.Children.Count==0)return DashboardCard(Text("Recent videos",20,true),Text("Finished videos appear here.",13),Btn("Open queue",()=>Go(1)));
+        return DashboardCard(Text("Recent videos",20,true),new ScrollViewer{Content=row,HorizontalScrollMode=ScrollMode.Enabled,
+            HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollMode=ScrollMode.Disabled});
     }
     readonly string[] groups={"Personalisation","Calendar and notifications","Video defaults","Windows integration","Automation and recovery","About and updates"};
     string focusGroup="";

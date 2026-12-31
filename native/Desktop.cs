@@ -65,12 +65,12 @@ internal sealed partial class Shell
             }catch(Exception){}
             if(On("max"))(AppWindow.Presenter as OverlappedPresenter)?.Maximize();
             if(On("hello")){
-                nav.Visibility=chrome.Commands.Visibility=Visibility.Collapsed;
+                nav.Visibility=chrome.TitleRow.Visibility=Visibility.Collapsed;
                 Activate();
                 if(!await Verify()){Close();return;}
-                nav.Visibility=chrome.Commands.Visibility=Visibility.Visible;
+                nav.Visibility=chrome.TitleRow.Visibility=Visibility.Visible;
             }
-            if(On("narrow"))SetRail(Narrow);
+            if(On("compactSidebar"))SetRail(Narrow);
         }
         desktopCallback=code=>DispatcherQueue.TryEnqueue(()=>{
             if(code==0)ShowHome();

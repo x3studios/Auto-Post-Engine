@@ -39,7 +39,7 @@ internal sealed partial class Shell
         return grid;
     }
     static Button Btn(string text,Action click,bool primary=false){
-        var b=new Button{Content=text,Padding=new Thickness(10,4,10,4),HorizontalAlignment=HorizontalAlignment.Left,MinWidth=44,MinHeight=44,CornerRadius=new CornerRadius(4),VerticalAlignment=VerticalAlignment.Bottom};
+        var b=new Button{Content=text,Padding=new Thickness(10,4,10,4),HorizontalAlignment=HorizontalAlignment.Left,MinWidth=44,MinHeight=32,CornerRadius=new CornerRadius(4),VerticalAlignment=VerticalAlignment.Bottom};
         if(primary)b.Style=StyleFor("AccentButtonStyle");
         b.Click+=(_,_)=>click();return b;
     }
@@ -55,25 +55,51 @@ internal sealed partial class Shell
     static string Label(string value)=>value switch{
         "youtube"=>"YouTube","tiktok"=>"TikTok","both"=>"YouTube + TikTok","none"=>"Process only",_=>value};
     static string Short(string v)=>v.Length>76?v.Substring(0,73)+"…":v;
-    Border Metric(string title,string value,string glyph){
-        var number=Accent(value,28);
+    Grid Metric(string title,string value,string glyph){
+        var number=Text(value,15,true);
         Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(number,FontNumeralAlignment.Tabular);
         if(int.TryParse(value,out int goal))counters[title]=(number,goal);
-        return Tile(Column(Text(title,13),number));
+        var line=Split(new Outline(glyph),Text(title),number);
+        line.ColumnDefinitions[0].Width=line.ColumnDefinitions[2].Width=GridLength.Auto;
+        line.MinHeight=40;
+        return line;
+    }
+    static Border DashboardCard(params UIElement[] items){
+        var content=Column(items);content.Spacing=12;
+        var card=Tile(content);card.Padding=new Thickness(24,20,24,20);
+        return card;
+    }
+    static Grid DashboardPair(FrameworkElement first,FrameworkElement second){
+        var pair=Split(first,second);
+        pair.ColumnSpacing=pair.RowSpacing=8;
+        pair.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        pair.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        pair.SizeChanged+=(_,e)=>{
+            bool single=e.NewSize.Width<800;
+            if((Grid.GetRow(second)==1)==single)return;
+            pair.ColumnDefinitions[1].Width=single?new GridLength(0):new GridLength(1,GridUnitType.Star);
+            Grid.SetColumn(second,single?0:1);Grid.SetRow(second,single?1:0);
+            Grid.SetColumnSpan(first,single?2:1);Grid.SetColumnSpan(second,single?2:1);
+        };
+        return pair;
     }
     TextBlock liveMessage;
     ProgressBar liveProgress;
     void Dashboard(StackPanel panel){
         var due=Items("jobs").Where(j=>j["state"].ToString()=="Pending").ToList();
         var cards=new System.Collections.Generic.Dictionary<string,FrameworkElement>();
-        var action=Column(Text(Bool("busy")?LiveText():Items("queue").Count+" videos in queue   ·   "+due.Count+" scheduled",14,true),
-            Row(Btn(Bool("busy")?"View queue":"Add videos",()=>Go(1),true),
-                Btn("Plan a post",()=>Go(3)),Btn("Account setup",Accounts)));
+        var logo=new Image{Width=64,Height=64,Source=new BitmapImage(new Uri(Path.Combine(Home,"icon.png")))};
+        var summary=Column(Text("Auto Post Engine",16,true),Text(Label(S("target")),13));
+        summary.VerticalAlignment=VerticalAlignment.Center;summary.Spacing=4;
+        var actions=Row(Btn(Bool("busy")?"View queue":"Add videos",()=>Go(1),true),Btn("Plan a post",()=>Go(3)));
+        actions.VerticalAlignment=VerticalAlignment.Center;
+        var intro=Split(logo,summary,actions);
+        intro.ColumnDefinitions[0].Width=intro.ColumnDefinitions[2].Width=GridLength.Auto;
+        intro.Margin=new Thickness(0,8,0,16);
+        panel.Children.Add(intro);
         var shortcuts=Row(Btn("Customise",Arrange));
         int resume=Array.IndexOf(names,Pref("last"));
         if(resume>0)shortcuts.Children.Add(Btn("Continue in "+names[resume],()=>Go(resume)));
-        action.Spacing=16;
-        panel.Children.Add(Tile(action));
         if(Bool("busy")){
             liveMessage=Text(LiveText());liveMessage.MaxLines=2;
             liveProgress=new ProgressBar{Maximum=100,Value=miniProgress.Value};
@@ -81,10 +107,10 @@ internal sealed partial class Shell
             var hero=Split(Preview(S("active"),180),live);hero.ColumnDefinitions[0].Width=GridLength.Auto;
             panel.Children.Add(Tile(hero));
         }
-        cards["Overview"]=Adaptive(Metric("Posted videos",S("posted"),"\uE73E"),
+        cards["Overview"]=DashboardCard(Text("Publishing overview",20,true),Metric("Posted videos",S("posted"),"\uE73E"),
             Metric("Failed batches",S("failed"),"\uE7BA"),Metric("In queue",Items("queue").Count.ToString(),"\uE8FD"),
             Metric("Scheduled",due.Count.ToString(),"\uE787"));
-        var next=Column(Text("Upcoming uploads",18,true));
+        var next=Column(Text("Upcoming uploads",20,true));
         foreach(var j in due.Take(3)){
             next.Children.Add(Accent(j["due"].ToString()[..16]+"    "+Label(j["target"].ToString())));
             next.Children.Add(Text(Short(j["source"].ToString()),13));
@@ -92,7 +118,7 @@ internal sealed partial class Shell
         if(!due.Any())next.Children.Add(Text("No upcoming posts. Choose a date in Calendar.",13));
         foreach(var f in Items("feeds").Where(f=>f["enabled"].GetValue<bool>()).OrderBy(f=>f["due"].ToString()).Take(2))
             next.Children.Add(Text("Channel check   "+f["due"]+"   "+Short(f["url"].ToString()),13));
-        var accounts=Column(Text("Connected accounts",18,true),Text("Last verified in the browser",13));
+        var accounts=Column(Text("Connected accounts",16,true));
         foreach(var kv in data["accounts"].AsObject())
         {
             string slot=kv.Key.Split('·').ElementAtOrDefault(1)?.Trim()??"default" ;
@@ -100,23 +126,29 @@ internal sealed partial class Shell
             bool active=slot==S("profile")&&kv.Key.Split('·').Last().Trim()==S("browser");
             var use=Btn(active?"Selected":"Use slot",()=>Send("queuePrefs","",new{profile=slot,browser=kv.Key.Split('·').Last().Trim()}));
             use.IsEnabled=!Bool("busy")&&!active;
-            accounts.Children.Add(Row(portrait,Column(Accent(kv.Key),Text("Verified   ·   "+kv.Value,13),use)));
+            var account=Split(portrait,Column(Text(kv.Key),Text("Verified   ·   "+kv.Value,13)),use);
+            account.ColumnDefinitions[0].Width=account.ColumnDefinitions[2].Width=GridLength.Auto;
+            accounts.Children.Add(account);
         }
         if(data["accounts"].AsObject().Count==0)accounts.Children.Add(Text("No verified sign-ins yet."));
         accounts.Children.Add(Btn("Manage accounts",Accounts));
-        cards["Coming up"]=Adaptive(Tile(next),Tile(accounts));
-        var recent=Column(Text("Recent activity",18,true));
+        cards["Coming up"]=DashboardCard(next,accounts);
+        var recent=Column(Text("Recent activity",20,true));
         foreach(var e in Items("events").Take(3))recent.Children.Add(Text(e[0]+"   ·   "+e[1]+"   ·   "+e[2]));
         foreach(var v in Items("history").Take(3))recent.Children.Add(Text(v[2]+"   ·   "+v[4]+"   "+v[6]+"   ·   "+v[1]));
         if(recent.Children.Count==1)recent.Children.Add(Empty("\uE9F9","Ready for your first video","Your processing and publishing results will appear here."));
         foreach(var j in Items("jobs").Where(j=>j["state"].ToString()=="Review").Take(3))
             recent.Children.Add(Accent("Needs review   ·   "+j["source"]));
         if(Items("holds").Count>0)recent.Children.Add(Btn("Review uncertain uploads in History",()=>Go(5)));
-        cards["Activity"]=Tile(recent);
+        cards["Activity"]=DashboardCard(recent);
         cards["This week"]=Week();
-        cards["Storage"]=Tile(Column(Text("Local storage",18,true),Text($"{S("free")} GB free   ·   {S("forecast")} GB estimated for this queue   ·   {S("savings")} MB recoverable"),Btn("Manage storage",()=>RunCommand("Automation and recovery"))));
+        cards["Storage"]=DashboardCard(Text("Local storage",20,true),Text($"{S("free")} GB free   ·   {S("forecast")} GB estimated for this queue   ·   {S("savings")} MB recoverable"),Btn("Manage storage",()=>RunCommand("Automation and recovery")));
         cards["Recent videos"]=RecentVideos();
-        foreach(var name in Order())if(!On("hide"+name))panel.Children.Add(cards[name]);
+        var visible=Order().Where(name=>!On("hide"+name)).Select(name=>cards[name]).ToArray();
+        for(int n=0;n<visible.Length;n+=2){
+            if(n+1==visible.Length)panel.Children.Add(visible[n]);
+            else panel.Children.Add(DashboardPair(visible[n],visible[n+1]));
+        }
         panel.Children.Add(shortcuts);
     }
     string draft="";
@@ -320,7 +352,6 @@ internal sealed partial class Shell
         checkUpdates=Btn("Check for updates",()=>Send("check"));
         RefreshUpdateButton();
         var tools=Column(Text("Auto Post Engine   ·   0.4.8",17,true),
-            new HyperlinkButton{Content="Fluency icons by Icons8",NavigateUri=new Uri("https://icons8.com/")},
             Row(Btn("Account setup",Accounts),checkUpdates,Btn("What’s new",Changes)),updateLine);
         if(data["offer"].AsObject().Count>0)tools.Children.Add(Btn("Download and install",async ()=>{
             if(await Ask("Install release?",Text("The verified installer will run when idle. Back up before downgrading."),"Continue"))Send("install");

@@ -34,11 +34,13 @@ internal sealed partial class Shell
     readonly Stopwatch counterTime=new();
     readonly Dictionary<string,double> starts=new();
     bool counting;
-    readonly ResizeMotion railMotion=new(),searchMotion=new();
-    double searchWidth=276;
+    readonly ResizeMotion railMotion=new();
+    readonly TextBlock profileTitle=Text("Accounts",14,true),profileDetail=Text("Connect a service",13);
+    readonly PersonPicture avatar=new(){Width=56,Height=56};
+    bool autoCompact;
     bool searching;
     Grid workspace;
-    const int Wide=224,Narrow=64;
+    const int Wide=300,Narrow=64;
     readonly DispatcherTimer dismiss=new(){Interval=TimeSpan.FromSeconds(7)};
     readonly Dictionary<string,double> counts=new();
     readonly Dictionary<string,(TextBlock label,int goal)> counters=new();
@@ -65,11 +67,23 @@ internal sealed partial class Shell
     void BuildChrome(Grid body){
         reduced=!smoke&&!new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
         backButton=WindowFrame.IconButton("\uE72B","Back",()=>Travel(true));
-        backButton.Visibility=Visibility.Collapsed;
+        backButton.IsEnabled=false;
         searchButton=WindowFrame.IconButton("\uE721","Search",()=>Search(!searching));
         miniButton=WindowFrame.IconButton("\uE8A7","Mini mode",Mini);
         helpButton=WindowFrame.IconButton("\uE897","Help",()=>Help(""));
-        foreach(var element in new UIElement[]{backButton,find,searchButton,miniButton,helpButton})chrome.Commands.Children.Add(element);
+        chrome.Leading.Children.Add(backButton);
+        chrome.SearchArea.Children.Add(searchButton);
+        chrome.SearchArea.Children.Add(find);
+        searchButton.ClearValue(FrameworkElement.WidthProperty);
+        searchButton.HorizontalAlignment=HorizontalAlignment.Stretch;
+        searchButton.HorizontalContentAlignment=HorizontalAlignment.Left;
+        searchButton.Height=32;searchButton.CornerRadius=new CornerRadius(16);
+        searchButton.Style=StyleFor("SelectedEntry");
+        searchButton.Padding=new Thickness(12,0,12,0);
+        searchButton.Content=Row(new FontIcon{Glyph="\uE721",FontSize=14},Text("Find a page or setting",14));
+        ToolTipService.SetToolTip(searchButton,"Search (Ctrl+K)");
+        find.CornerRadius=new CornerRadius(16);
+        chrome.Commands.Children.Add(miniButton);chrome.Commands.Children.Add(helpButton);
         find.KeyDown+=(_,e)=>{
             if(e.Key==Windows.System.VirtualKey.Escape){Search(false);searchButton.Focus(FocusState.Keyboard);e.Handled=true;}
         };
@@ -96,12 +110,21 @@ internal sealed partial class Shell
         var list=Column();list.Spacing=4;list.Margin=new Thickness(8,8,8,10);
         rail.Children.Add(new ScrollViewer{VerticalScrollBarVisibility=ScrollBarVisibility.Hidden,Width=Wide,Content=list,HorizontalScrollMode=ScrollMode.Disabled,
             HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+        bool highContrast=new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
         void Entry(string icon,string text,Action click){
             var button=Btn("",click);
             button.HorizontalAlignment=HorizontalAlignment.Stretch;button.HorizontalContentAlignment=HorizontalAlignment.Left;
-            button.Padding=new Thickness(12,0,12,0);button.Height=48;button.Style=StyleFor("ChromeButton");
+            button.Padding=new Thickness(8,0,8,0);button.VerticalAlignment=VerticalAlignment.Center;button.MinHeight=36;button.Height=36;button.Style=StyleFor("ChromeButton");
             var caption=Text(text);caption.TextWrapping=TextWrapping.NoWrap;
-            var row=Row(new Outline(icon),caption);row.Spacing=12;
+            var tint=icon switch{
+                "\uE80F"=>Microsoft.UI.Colors.SandyBrown,
+                "\uE787"=>Microsoft.UI.Colors.MediumTurquoise,
+                "\uE9D2"=>Microsoft.UI.Colors.MediumPurple,
+                "\uE81C"=>Microsoft.UI.Colors.LightSeaGreen,
+                "\uE713"=>Microsoft.UI.Colors.SlateGray,
+                _=>Microsoft.UI.Colors.DodgerBlue
+            };
+            var row=Row(new Outline(icon,highContrast?null:new SolidColorBrush(tint)),caption);row.Spacing=12;
             button.Content=row;
             ToolTipService.SetToolTip(button,new ToolTip{Content=text,Placement=PlacementMode.Right});
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,text);
@@ -110,14 +133,25 @@ internal sealed partial class Shell
             var item=new Grid();item.Children.Add(button);item.Children.Add(indicator);
             list.Children.Add(item);entries.Add(button);indicators.Add(indicator);
         }
-        Entry("\uE700","Navigation",()=>SetRail(goal==Wide?Narrow:Wide));
+        Entry("\uE77B","Accounts",()=>{if(data!=null)Accounts();});
+        var identity=Column(profileTitle,profileDetail);
+        identity.Spacing=2;identity.VerticalAlignment=VerticalAlignment.Center;
+        entries[0].Content=Row(avatar,identity);
+        entries[0].Height=80;entries[0].Margin=new Thickness(0,0,0,12);
         for(int i=0;i<names.Length;i++){int index=i;Entry(icons[i],names[i],()=>Go(index));}
-        Entry("\uE77B","Accounts",()=>{if(data!=null) Accounts();});
+        Entry("\uE700","Toggle sidebar",()=>{
+            autoCompact=false;
+            SetRail(goal==Wide?Narrow:Wide);
+            Save("compactSidebar",goal==Narrow?"true":"false");
+        });
         nav.Children.Add(split);nav.Children.Add(compact);
         nav.SizeChanged+=(_,e)=>{
-            if(!mini && e.NewSize.Width<910 && goal==Wide)SetRail(Narrow);
-            searchWidth=Math.Clamp(e.NewSize.Width-456,120,320);
-            if(searching){searchMotion.Stop();find.Width=searchWidth;find.Opacity=1;}
+            if(mini||e.NewSize.Width<=0)return;
+            if(e.NewSize.Width<960&&goal==Wide){autoCompact=true;SetRail(Narrow);}
+            else if(e.NewSize.Width>=960&&autoCompact){
+                autoCompact=false;
+                if(!On("compactSidebar"))SetRail(Wide);
+            }
         };
         BuildMini();
 
@@ -131,19 +165,9 @@ internal sealed partial class Shell
         if(!open&&!searching)return;
         searching=open;
         if(!open){find.IsSuggestionListOpen=false;find.Text="";}
-        double start=find.Visibility==Visibility.Visible?find.Width:0;
-        if(open)find.Visibility=Visibility.Visible;
-        searchMotion.Run(start,open?searchWidth:0,reduced,w=>{
-            find.Width=w;
-            find.Opacity=Math.Clamp(w/searchWidth,0,1);
-            if(!searching&&w==0)find.Visibility=Visibility.Collapsed;
-        });
-        var icon=(Outline)searchButton.Content;
-        icon.Set(open?"\uE711":"\uE721");
-        Reveal(icon);
-        string name=open?"Close search":"Search";
-        ToolTipService.SetToolTip(searchButton,open?name:"Search  (Ctrl+K)");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(searchButton,name);
+        find.Visibility=open?Visibility.Visible:Visibility.Collapsed;
+        searchButton.Visibility=open||mini?Visibility.Collapsed:Visibility.Visible;
+        if(open)Reveal(find);
         if(open){
             find.ItemsSource=Commands().ToArray();find.Focus(FocusState.Programmatic);
             find.IsSuggestionListOpen=true;
@@ -159,7 +183,7 @@ internal sealed partial class Shell
                 var c=CompositionTarget.GetCompositorForCurrentThread();
                 var slide=c.CreateVector3KeyFrameAnimation();slide.Target="Translation";
                 marker.CenterPoint=new Vector3(1.5f,9,0);
-                float distance=(previous-i)*52;
+                float distance=(previous-i)*40;
                 slide.InsertKeyFrame(0,new Vector3(0,distance,0));
                 slide.InsertKeyFrame(.38f,new Vector3(0,distance*.36f,0));
                 var stretch=c.CreateVector3KeyFrameAnimation();
@@ -173,7 +197,8 @@ internal sealed partial class Shell
                 slide.Duration=TimeSpan.FromMilliseconds(200);marker.StartAnimation(slide);
             }
         }
-        backButton.Visibility=!mini&&back.Count>0?Visibility.Visible:Visibility.Collapsed;
+        backButton.Visibility=mini?Visibility.Collapsed:Visibility.Visible;
+        backButton.IsEnabled=back.Count>0;
         if(back.Count>0){
             var hint="Back to "+names[back.Peek()]+"  (Alt+Left)";
             ToolTipService.SetToolTip(backButton,hint);
@@ -193,12 +218,13 @@ internal sealed partial class Shell
     void SetRail(int width){
         if(width==goal)return;
         goal=width;
-        if(data!=null&&!mini)Save("narrow",width==Narrow?"true":"false");
+
         railMotion.Run(rail.Width,width,reduced,w=>{
             rail.Width=((FrameworkElement)rail.Children[0]).Width=w;
             workspace.Margin=new Thickness(w,0,0,0);
             foreach(var button in entries){
-                var label=(TextBlock)((StackPanel)button.Content).Children[1];
+                var label=(FrameworkElement)((StackPanel)button.Content).Children[1];
+                if(button==entries[0])avatar.Width=avatar.Height=Math.Clamp(w-32,32,56);
                 label.Visibility=w<=Narrow+16?Visibility.Collapsed:Visibility.Visible;
                 label.Opacity=Math.Clamp((w-Narrow-48)/96,0,1);
                 label.MaxWidth=Math.Max(0,w-Narrow-12);
@@ -281,8 +307,9 @@ internal sealed partial class Shell
         }
         nav.Children[0].Visibility=mini?Visibility.Collapsed:Visibility.Visible;
         compact.Visibility=mini?Visibility.Visible:Visibility.Collapsed;
-        backButton.Visibility=!mini&&back.Count>0?Visibility.Visible:Visibility.Collapsed;
-        searchButton.Visibility=helpButton.Visibility=mini?Visibility.Collapsed:Visibility.Visible;
+        backButton.Visibility=mini?Visibility.Collapsed:Visibility.Visible;
+        backButton.IsEnabled=back.Count>0;
+        chrome.SearchArea.Visibility=searchButton.Visibility=helpButton.Visibility=mini?Visibility.Collapsed:Visibility.Visible;
         ((Outline)miniButton.Content).Set(mini?"\uE740":"\uE8A7");
         string label=mini?"Full window":"Mini mode";
         ToolTipService.SetToolTip(miniButton,label);
@@ -326,6 +353,8 @@ internal sealed partial class Shell
         }catch(Exception){}
     }
     async void UpdateChrome(JsonNode old){
+        profileTitle.Text=S("profile")=="default"?"Default account":"Account "+S("profile");
+        profileDetail.Text=S("target")=="none"?"Connect a service":Label(S("target"));
         updateStatus.Text=S("updateText");
         RefreshUpdateButton();
         RefreshMini();
@@ -358,7 +387,7 @@ internal sealed partial class Shell
     }
     void StopEffects(){
         SetThreadExecutionState(0x80000000u);
-        FinishEntrance();StopCounting();dismiss.Stop();railMotion.Stop();searchMotion.Stop();
+        FinishEntrance();StopCounting();dismiss.Stop();railMotion.Stop();
         if(!smoke)Clipboard.ContentChanged-=ClipboardChanged;
     }
 }

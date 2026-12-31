@@ -16,6 +16,8 @@ internal sealed class WindowFrame
 {
     public readonly Grid Root=new();
     public readonly Grid Surface=new();
+    public readonly Grid Leading=new(),SearchArea=new(){VerticalAlignment=VerticalAlignment.Center};
+    public Grid TitleRow=>top;
     public readonly StackPanel Commands=new(){Orientation=Orientation.Horizontal,
         Spacing=2,VerticalAlignment=VerticalAlignment.Center};
     readonly Window window;
@@ -30,11 +32,9 @@ internal sealed class WindowFrame
         window.Title=label.Text=title;
         window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory,"app.ico"));
         Root.RequestedTheme=theme;
-        if(Microsoft.UI.Composition.SystemBackdrops.DesktopAcrylicController.IsSupported())
-            window.SystemBackdrop=new DesktopAcrylicBackdrop();
-        else if(Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
+        Root.Style=Style("WindowSurface");
+        if(Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
             window.SystemBackdrop=new MicaBackdrop();
-        else Root.Style=Style("WindowSurface");
         Root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         Root.RowDefinitions.Add(new RowDefinition());
         var drag=new Grid{ColumnSpacing=12,Background=new SolidColorBrush(Colors.Transparent)};
@@ -42,9 +42,20 @@ internal sealed class WindowFrame
         drag.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         drag.ColumnDefinitions.Add(new ColumnDefinition());
         drag.Children.Add(icon);Grid.SetColumn(label,1);drag.Children.Add(label);
+        // Balance the search field against the caption buttons and keep its
+        // pointer area entirely outside the draggable region.
+        top.ColumnSpacing=0;
+        top.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         top.ColumnDefinitions.Add(new ColumnDefinition());
         top.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-        top.Children.Add(drag);Grid.SetColumn(Commands,1);top.Children.Add(Commands);
+        top.ColumnDefinitions.Add(new ColumnDefinition());
+        top.Children.Add(Leading);
+        Grid.SetColumn(drag,1);top.Children.Add(drag);
+        Grid.SetColumn(SearchArea,2);top.Children.Add(SearchArea);
+        Grid.SetColumn(Commands,3);top.Children.Add(Commands);
+        Commands.HorizontalAlignment=HorizontalAlignment.Right;
+        if(owner is Shell)icon.Visibility=Visibility.Collapsed;
+        else Grid.SetColumnSpan(drag,3);
         Root.Children.Add(top);Grid.SetRow(Surface,1);Root.Children.Add(Surface);
         window.Content=Root;
         if(custom){
@@ -57,6 +68,7 @@ internal sealed class WindowFrame
             ColorsForTheme();
         }else drag.Visibility=Visibility.Collapsed;
         Root.Loaded+=(_,_)=>{Layout();Root.XamlRoot.Changed+=(_,_)=>Layout();};
+        Root.SizeChanged+=(_,_)=>Layout();
         Layout();
     }
     public static Style Style(string key)=>(Style)Application.Current.Resources[key];
@@ -69,7 +81,15 @@ internal sealed class WindowFrame
     void Layout(){
         var bar=window.AppWindow.TitleBar;
         double right=custom?(bar.RightInset>0?bar.RightInset/Scale:138):0;
-        top.Padding=new Thickness(16,0,right+8,0);
+        top.Padding=new Thickness(window is Shell?4:16,0,0,0);
+        Commands.Margin=new Thickness(0,0,right+4,0);
+        SearchArea.Margin=new Thickness(0,0,window is Shell?48:0,0);
+        if(window is Shell){
+            double width=Math.Max(0,Math.Min(516,Math.Min(Root.ActualWidth*.43,Root.ActualWidth-2*(right+104))));
+            SearchArea.Width=width;
+            if(SearchArea.Children.Count>0&&SearchArea.Children[0] is Button button&&button.Content is StackPanel row)
+                row.Children[1].Visibility=width<200?Visibility.Collapsed:Visibility.Visible;
+        }
         if(custom)top.Height=bar.Height>0?Math.Max(48,bar.Height/Scale):48;
     }
     public void Size(double width,double height,bool center=false){

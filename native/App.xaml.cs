@@ -267,11 +267,13 @@ internal sealed partial class Shell : Window
 
                 if(indicators.Count(b=>b.Visibility==Visibility.Visible)!=1 || indicators[2].Visibility!=Visibility.Visible)
                     throw new Exception("Wrong active navigation marker");
+                if(nav.ActualWidth>=960 && (goal!=Wide||chrome.SearchArea.ActualWidth<300))
+                    throw new Exception("Desktop navigation or search did not expand");
                 if(find.Visibility!=Visibility.Collapsed)throw new Exception("Search opened unexpectedly");
                 Search(true);nav.UpdateLayout();
                 if(find.Visibility!=Visibility.Visible)throw new Exception("Search failed to expand");
                 Search(false);
-                if(searchButton.Height!=miniButton.Height || miniButton.Height!=helpButton.Height)
+                if(searchButton.Height!=32 || miniButton.Height!=helpButton.Height)
                     throw new Exception("Title bar actions are misaligned");
                 Mini();nav.UpdateLayout();
                 if(compact.Visibility!=Visibility.Visible || chrome.Commands.Visibility!=Visibility.Visible ||
@@ -305,8 +307,8 @@ internal sealed partial class Shell : Window
     Image logo;
     void ShowLogo(){
         if(hidden)return;
-        nav.Opacity=chrome.Commands.Opacity=0;
-        nav.IsHitTestVisible=chrome.Commands.IsHitTestVisible=false;
+        nav.Opacity=chrome.TitleRow.Opacity=0;
+        nav.IsHitTestVisible=chrome.TitleRow.IsHitTestVisible=false;
         logo=new Image{Width=96,Height=96,HorizontalAlignment=HorizontalAlignment.Center,
             VerticalAlignment=VerticalAlignment.Center,
             Source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(Home,"icon.png")))};
@@ -316,11 +318,11 @@ internal sealed partial class Shell : Window
     void HideLogo(){
         if(logo==null)return;
         chrome.Root.Children.Remove(logo);logo=null;
-        nav.IsHitTestVisible=chrome.Commands.IsHitTestVisible=true;
-        nav.Opacity=chrome.Commands.Opacity=1;
-        Reveal(nav);Reveal(chrome.Commands);
+        nav.IsHitTestVisible=chrome.TitleRow.IsHitTestVisible=true;
+        nav.Opacity=chrome.TitleRow.Opacity=1;
+        Reveal(nav);Reveal(chrome.TitleRow);
     }
-    readonly TextBlock heading=Text("",27,true),crumb=Text("",17);
+    readonly TextBlock heading=Text("",28,true),crumb=Text("",17);
     void Render(bool animate){
         liveProgress=null;liveMessage=null;
         counters.Clear();
@@ -329,7 +331,7 @@ internal sealed partial class Shell : Window
         bool newHeading=heading.Text!=page;
         heading.Text=page;crumb.Text="";
         panel.HorizontalAlignment=HorizontalAlignment.Stretch;
-        panel.Spacing=16;
+        panel.Spacing=page=="Dashboard"?8:16;
         switch(page){
             case "Dashboard": Dashboard(panel);break;
             case "Queue": QueuePage(panel);break;

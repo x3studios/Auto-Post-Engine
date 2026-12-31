@@ -5,12 +5,12 @@
   <ResourceDictionary>
    <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Default">
-     <SolidColorBrush x:Key="WorkspaceSurface" Color="#202020"/>
-     <SolidColorBrush x:Key="CardSurface" Color="#2B2B2B"/>
-     <SolidColorBrush x:Key="CardEdge" Color="#404040"/>
+     <SolidColorBrush x:Key="WorkspaceSurface" Color="#F4202020"/>
+     <SolidColorBrush x:Key="CardSurface" Color="#2C2C2C"/>
+     <SolidColorBrush x:Key="CardEdge" Color="#1C1C1C"/>
     </ResourceDictionary>
     <ResourceDictionary x:Key="Light">
-     <SolidColorBrush x:Key="WorkspaceSurface" Color="#EFEFEF"/>
+     <SolidColorBrush x:Key="WorkspaceSurface" Color="#F4F3F3F3"/>
      <SolidColorBrush x:Key="CardSurface" Color="#FAFAFA"/>
      <SolidColorBrush x:Key="CardEdge" Color="#DCDCDC"/>
     </ResourceDictionary>
