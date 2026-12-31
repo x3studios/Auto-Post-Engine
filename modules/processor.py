@@ -8,6 +8,25 @@ import time
 from modules.paths import find_binary
 
 
+from functools import lru_cache
+
+
+@lru_cache(maxsize=4)
+def detect_encoder(ffmpeg):
+    # A listed codec may still fail if the driver or device is missing.
+    for codec in ("h264_nvenc", "h264_qsv", "h264_amf"):
+        try:
+            probe = subprocess.run([ffmpeg, "-nostdin", "-loglevel", "error", "-f", "lavfi",
+                "-i", "color=size=1280x720:rate=30", "-frames:v", "1", "-c:v", codec,
+                "-f", "null", "-"], timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if probe.returncode == 0:
+                return codec
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+    return "libx264"
+
+
 class VideoProcessor:
     SPEED_FACTOR = 1.25
 
@@ -197,11 +216,15 @@ class VideoProcessor:
             if quality not in ("18","23","28"):
                 quality = "23"
             cpu = ["-c:v","libx264","-preset","veryfast","-crf",quality]
+            selected = self.options.get("encoder", "auto")
+            if selected == "auto":
+                selected = detect_encoder(self.ffmpeg)
+                report(None, "Automatic encoder: " + selected)
             codec = {
                 "h264_nvenc":["-c:v","h264_nvenc","-cq",quality],
                 "h264_qsv":["-c:v","h264_qsv","-global_quality",quality],
                 "h264_amf":["-c:v","h264_amf","-rc","cqp","-qp_i",quality,"-qp_p",quality],
-            }.get(self.options.get("encoder"),cpu)
+            }.get(selected,cpu)
             start_overall = time.time()
 
             for i in range(num_segments):

@@ -304,6 +304,21 @@ internal sealed partial class Shell
     }
     async void UpdateChrome(JsonNode old){
         profileTitle.Text=S("profile")=="default"?"Default account":"Account "+S("profile");
+        var selected=data["accounts"].AsObject().Where(k=>k.Key.EndsWith(" · "+S("profile")+" · "+S("browser"),StringComparison.OrdinalIgnoreCase)).ToArray();
+        if(selected.Length==1){
+            profileTitle.Text=UserName(selected[0].Key);
+            profileTitle.MaxWidth=184;
+            profileTitle.TextWrapping=TextWrapping.NoWrap;
+            profileTitle.TextTrimming=TextTrimming.CharacterEllipsis;
+        }
+        if(old==null||new[]{"profile","browser","accounts","identities"}.Any(k=>!JsonNode.DeepEquals(old[k],data[k]))){
+            var row=(StackPanel)entries[0].Content;
+            row.Children.RemoveAt(0);
+            if(selected.Length==1){
+                var photo=Portrait(selected[0].Key);photo.Height=photo.Width=56;
+                row.Children.Insert(0,photo);
+            }else row.Children.Insert(0,avatar);
+        }
         profileDetail.Text=S("target")=="none"?"Connect a service":Label(S("target"));
         updateStatus.Text=S("updateText");
         RefreshUpdateButton();
@@ -322,8 +337,8 @@ internal sealed partial class Shell
             CheckConditions();
             if(data["free"].GetValue<double>()<Math.Max(2,data["forecast"].GetValue<double>()))Notice("Low storage. Free space before starting a batch.");
             var marker=Path.Combine(Home,"last-version.txt");
-            bool updated=!File.Exists(marker)||File.ReadAllText(marker)!="0.5.1";
-            try{File.WriteAllText(marker,"0.5.1");}catch(IOException){}
+            bool updated=!File.Exists(marker)||File.ReadAllText(marker)!="0.5.2";
+            try{File.WriteAllText(marker,"0.5.2");}catch(IOException){}
             if(!hidden){if(Bool("first")||updated)DispatcherQueue.TryEnqueue(async ()=>{
                 await System.Threading.Tasks.Task.Delay(reduced?0:480);
                 if(!quitting&&!dialog&&AppWindow.IsVisible){if(Bool("first"))Accounts();else Changes();}

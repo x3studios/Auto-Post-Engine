@@ -68,7 +68,14 @@ internal sealed partial class Shell
         var profile=Profile();
         if(first)profile.SelectedIndex=0;
         var feedback=Text("YouTube uses your Google Account email and password. TikTok accepts a username or email and password. Enter them in the service’s own window.");
-        var controls=Column(feedback);
+        var list=Column();
+        JsonNode priorAccounts=null,priorProfiles=null;
+        void Sync(){
+            if(JsonNode.DeepEquals(priorAccounts,data["accounts"])&&JsonNode.DeepEquals(priorProfiles,data["identities"]))return;
+            priorAccounts=data["accounts"];priorProfiles=data["identities"];FillAccounts(list);
+        }
+        Sync();
+        var controls=Column(list,feedback);
         if(!first)controls.Children.Add(Split(profile,browser));
         var buttons=Row();
         foreach(string service in new[]{"youtube","tiktok"}){
@@ -88,7 +95,10 @@ internal sealed partial class Shell
         var statusLine=Text("");
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(250)};
         timer.Tick+=(_,_)=>{
+            if(data==null)return;
+            Sync();
             bool waiting=data["login"]!=null;
+            list.IsHitTestVisible=!waiting;
             browser.IsEnabled=profile.IsEnabled=buttons.IsHitTestVisible=!waiting;
             foreach(Button b in buttons.Children)b.IsEnabled=!waiting;
             cancel.Visibility=waiting?Visibility.Visible:Visibility.Collapsed;
@@ -106,7 +116,7 @@ internal sealed partial class Shell
         var notes=Column();
         foreach(var file in Directory.GetFiles(dir,"v*.md").Where(f=>Version.TryParse(Path.GetFileNameWithoutExtension(f).Substring(1),out _)).OrderByDescending(x=>x))
             notes.Children.Add(new Expander{Header=Path.GetFileNameWithoutExtension(file),
-                HorizontalAlignment=HorizontalAlignment.Stretch,IsExpanded=file.EndsWith("v0.5.1.md"),
+                HorizontalAlignment=HorizontalAlignment.Stretch,IsExpanded=file.EndsWith("v0.5.2.md"),
                 Content=Text(File.ReadAllText(file).Replace("**","").Replace("## ",""))});
         await Ask("What’s new",notes,"","Close");
     }
@@ -176,7 +186,7 @@ internal sealed partial class Shell
         var norm=Flag("Normalise audio","normalise");
         var layout=Pick("Layout",video["layout_mode"].ToString(),"Fit","Crop");
         var quality=Pick("Quality · lower is better",video["quality"].ToString(),"18","23","28");
-        var encoder=Pick("Encoder",video["encoder"].ToString(),"libx264","h264_nvenc","h264_qsv","h264_amf");
+        var encoder=Pick("Encoder",video["encoder"].ToString(),"Auto","libx264","h264_nvenc","h264_qsv","h264_amf");
         var more=Column(Split(quality,layout),encoder,Split(thumb,norm),Split(speed,dup));
         more.Visibility=Advanced?Visibility.Visible:Visibility.Collapsed;
         if(await Ask("Video processing",Column(Text("Shorts and TikToks stay whole. Split videos show Part 1/3, Part 2/3 and so on."),Split(crop,full),Split(dur,gap),more)))

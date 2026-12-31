@@ -22,6 +22,11 @@ public partial class App : Application
     public App() {
         UnhandledException+=(_,e)=>{
             if(Environment.GetCommandLineArgs().Contains("--install-bundle"))SetupWindow.Fail(e.Exception);
+            else try{
+                var dir=Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory,".studio"));
+                var frames=new StackTrace(e.Exception,false).GetFrames().Take(24).Select(f=>f.GetMethod()?.Name).ToArray();
+                File.WriteAllText(Path.Combine(dir.FullName,"native-crash.json"),JsonSerializer.Serialize(new{utc=DateTime.UtcNow,error=e.Exception.GetType().Name,frames}));
+            }catch(Exception){}
             if(Environment.GetCommandLineArgs().Contains("--smoke-test"))
                 File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"native-error.txt"),e.Exception.ToString());
         };
@@ -175,8 +180,21 @@ internal sealed partial class Shell : Window
             clock.Stop();
             if(engine.ExitCode!=0 || data==null){
                 if(smoke) Environment.Exit(2);
+                try{File.WriteAllText(Path.Combine(root,"worker-exit.json"),JsonSerializer.Serialize(new{utc=DateTime.UtcNow,code=engine.ExitCode}));}catch(Exception){}
                 HideLogo();quitting=true;
-                Notice("The video engine stopped. Close the app and reopen it to recover.");
+                Notice("The video engine stopped. Restart to review your queue.");
+                dismiss.Stop();
+                info.ActionButton=Btn("Restart engine",()=>{
+                    try{
+                        foreach(var file in Directory.GetFiles(root,"*.cmdjson"))File.Delete(file);
+                        File.Delete(Path.Combine(root,"state.json"));
+                        var next=new ProcessStartInfo(Path.Combine(Home,"Engine.exe")){UseShellExecute=false,WorkingDirectory=Home,CreateNoWindow=true};
+                        next.ArgumentList.Add("--bridge");next.ArgumentList.Add(root);
+                        engine=Process.Start(next);
+                        data=null;last="";lastWrite=default;started=DateTime.UtcNow;
+                        quitting=false;info.IsOpen=false;clock.Start();
+                    }catch(Exception){Notice("Restart failed. Reopen Auto Post Engine.");}
+                });
                 return;
             }
             quitting=true;Close();return;
@@ -225,7 +243,7 @@ internal sealed partial class Shell : Window
                 if(old==null){
                     var args=Environment.GetCommandLineArgs().Skip(1).ToArray();
                     if(args.Length==2)Launch(args);
-                    else if(!hidden&&On("mini")&&!Bool("first")&&File.Exists(Path.Combine(Home,"last-version.txt"))&&File.ReadAllText(Path.Combine(Home,"last-version.txt"))=="0.5.1")Mini();
+                    else if(!hidden&&On("mini")&&!Bool("first")&&File.Exists(Path.Combine(Home,"last-version.txt"))&&File.ReadAllText(Path.Combine(Home,"last-version.txt"))=="0.5.2")Mini();
                 }
                 DesktopState();UpdateChrome(old);
             }
@@ -256,6 +274,10 @@ internal sealed partial class Shell : Window
                 data["playlists"]["Sample"]=JsonNode.Parse("[\"https://example.invalid/preview\"]");
                 Items("history").Add(JsonNode.Parse("[\"https://example.invalid/preview\",\"Preview\",\"2026-01-01\",\"default\",\"Processed\",\"\",\"\"]"));
                 Items("metrics").Add(JsonNode.Parse("[\"YouTube\",\"UI check\",\"2026-01-01 11:00\",12,1,0]"));
+                Items("transfers").Add(JsonNode.Parse("""{"source":"https://example.invalid/preview","status":"Downloading","percent":25,"detail":"1 MB/s · ETA 00:10","paused":false}"""));
+                var accountCheck=Column();
+                FillAccounts(accountCheck);
+                if(accountCheck.Children.Count!=1)throw new Exception("Account card missing");
                 Items("holds").Add(JsonNode.Parse("[\"review\",\"youtube\",\"default\",1]"));
                 data["options"]["advanced"]=true;
                 foreach(int index in new[]{1,4,5,6,2,0,3,1}){
@@ -299,15 +321,18 @@ internal sealed partial class Shell : Window
                 if(page!="Calendar"||Locate(host,"Posting window")==null)throw new Exception("Calendar control missing");
                 RunCommand("Windows Hello on launch");nav.UpdateLayout();
                 if(!sections["Windows integration"].IsExpanded)throw new Exception("Settings search failed");
-                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.5.1");
+                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.5.2");
                 Quit();clock.Start();return;
             }
             string keys=page switch{
                 "Queue"=>"accounts browser profile target queue busy paused edits pins playlists removed",
-                "Calendar"=>"jobs profile", "Settings"=>"visibility tray notify update youtube tiktok options offer versions",
+                "Calendar"=>"jobs profile metrics", "Settings"=>"visibility tray notify update youtube tiktok options offer versions",
                 "Analytics"=>"metrics refreshed events posted failed audience","History"=>"events history holds",
-                "Channels"=>"feeds pending",_=>"jobs feeds accounts browser profile history events holds queue busy paused posted failed images active profile"};
-            if(old!=null&&page=="Queue")RefreshPreviews(old);
+                "Channels"=>"feeds pending",_=>"jobs feeds accounts identities browser profile history events holds queue busy paused posted failed images active profile"};
+            if(old!=null&&page=="Queue"){
+                RefreshPreviews(old);
+                if(!JsonNode.DeepEquals(old["transfers"],data["transfers"]))ShowTransfers();
+            }
             if(old==null || keys.Split(' ').Any(k=>!JsonNode.DeepEquals(old[k],data[k])))Render(old==null);
         }catch(IOException){}
     }
@@ -331,7 +356,7 @@ internal sealed partial class Shell : Window
     }
     readonly TextBlock heading=Text("",28,true),crumb=Text("",17);
     void Render(bool animate){
-        liveProgress=null;liveMessage=null;
+        downloads=null;liveProgress=null;liveMessage=null;
         counters.Clear();
         previewUpdates.Clear();localSearch=null;
         var panel=Column();

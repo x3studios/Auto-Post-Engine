@@ -1200,7 +1200,7 @@ class MainWindow(Desktop, QMainWindow):
         self.normalise = ToggleSwitch(False)
         self.keep_full = ToggleSwitch(False)
         self.thumbnail = ToggleSwitch(False)
-        self.encoder = make_combo([("CPU","libx264"),("NVIDIA","h264_nvenc"),("Intel","h264_qsv"),("AMD","h264_amf")])
+        self.encoder = make_combo([("Automatic","auto"),("CPU","libx264"),("NVIDIA","h264_nvenc"),("Intel","h264_qsv"),("AMD","h264_amf")])
         for name, text, control in (
             ("Vertical layout","Used with Fit 9:16",self.layout_mode),
             ("Keep all videos whole","Skip splitting even for long videos",self.keep_full),
@@ -2124,10 +2124,12 @@ class MainWindow(Desktop, QMainWindow):
             "visibility": get_combo_value(self.visibility_combo) or "public",
         }
 
-    def _start_batch(self, checked=False, *, feed=None, scheduled_url=None):
+    def _start_batch(self, checked=False, *, feed=None, scheduled_url=None, retry_source=None):
         if self._busy:
             return
         queue = [scheduled_url] if feed else [self.queue_list.item(i).text() for i in range(self.queue_list.count())]
+        if retry_source is not None:
+            queue = [retry_source] if retry_source in queue else []
         if not queue:
             self._show_notice(notices.queue_empty())
             return
@@ -2177,7 +2179,7 @@ class MainWindow(Desktop, QMainWindow):
         self.live_bar.setValue(0,animate=False)
         self.live_pct.setText("0%")
         self.downloader.rate = self.rate.currentData()
-        config = dict(options, space=self.space.currentData(), retries=self.retries.currentData(), queue=queue, repeat=set() if feed else
+        config = dict(options, space=self.space.currentData(), retries=self.retries.currentData(), queue=queue, repeat=set() if feed or retry_source else
                       {url for i, url in enumerate(queue) if self.queue_list.item(i).data(Qt.UserRole)})
         self._log(f"Batch started: {notices.plural(len(queue), 'item')}.")
         if hasattr(self,"bridge"):
@@ -2488,6 +2490,8 @@ class MainWindow(Desktop, QMainWindow):
             completed = self.running
         except Exception as e:
             crashed = True
+            from modules.diagnostics import report
+            report(e)
             logging.exception("Batch crashed")
             self._log(f"Unexpected error: {e}", "error")
         finally:

@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![Version](https://img.shields.io/badge/version-v0.5.1-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-v0.5.2-blue?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64-0078D4?style=for-the-badge&logo=windows11&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 
@@ -16,7 +16,16 @@
 
 Download [Setup.exe](../../releases/latest/download/Setup.exe) for x64 Windows 10 version 2004 or newer. Setup includes the desktop runtimes, FFmpeg and FFprobe. You can run it offline, pause extraction and choose a dedicated installation folder. The progress bars show overall progress and the current component. Transfer speed refers to reading the offline bundle. Choose whether to create a shortcut, launch at sign-in and start in Advanced mode. Startup and Advanced are off on a fresh installation.
 
-Only Setup.exe, source.zip and SHA256SUMS.txt are uploaded for this version. GitHub also generates two source archives. For a checksum comparison, run `Get-FileHash .\Setup.exe` in PowerShell and compare with the Setup.exe entry in SHA256SUMS.txt.
+Use Setup.exe for manual installation. The built-in updater uses Update.exe and reuse.json when both installed media tools match the new release. A mismatch triggers a full download. GitHub also generates two source archives. For a checksum comparison, run `Get-FileHash .\Setup.exe` in PowerShell and compare with the Setup.exe entry in SHA256SUMS.txt.
+
+## Changes in v0.5.2
+
+- **Accounts** shows the last verified connection. Sign in again to refresh provider details. Choose Edit to set a local name and picture. Sign out clears this service’s isolated browser profile across browsers for that slot on this device.
+- **Queue** shows per-download progress, speed and ETA when available. Pause takes effect at the next download callback. Retry restarts a failed manual item with the displayed destination once the batch is idle.
+- **Analytics** ranks videos by views, likes or comments. Point to or select a bar for details. Right-click charts, downloads, channels, account cards and calendar entries for related actions.
+- **Calendar** suggests up to two local hours using mean lifetime views per platform. Each of two hours needs at least two measured posts. Choosing a time clears random delay. Review the date before scheduling.
+- **Processing** defaults to Auto on new installations. Existing encoder choices are retained. Auto tests NVIDIA, Intel and AMD H.264 support on first use and falls back to CPU.
+- **Diagnostics** includes recent exception types, frame names and exit codes when available. Review the queue after a crash. Check uncertain uploads on the platform before retrying.
 
 ## Using the Windows workspace
 

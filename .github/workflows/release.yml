@@ -41,6 +41,7 @@ jobs:
           pyinstaller --noconfirm --clean --windowed --name AutoPostEngine --icon installer/icon.ico --add-data "VERSION;." --collect-all yt_dlp --collect-all selenium main.py
           if ($LASTEXITCODE -ne 0) { throw "Packaging failed" }
           Rename-Item dist/AutoPostEngine/AutoPostEngine.exe Engine.exe
+          Get-ChildItem dist/native -Recurse -Filter *.pdb | Remove-Item
           Copy-Item icon.png,VERSION dist/native/
           Copy-Item installer/icon.ico dist/native/app.ico
           New-Item -ItemType Directory -Force -Path dist/AutoPostEngine/bin | Out-Null
@@ -68,6 +69,10 @@ jobs:
           }
           if ($test.ExitCode -ne 0 -or (Test-Path dist/test-error.txt)) { Get-Content dist/test-error.txt -ErrorAction SilentlyContinue; throw "Installer smoke test failed: $($test.ExitCode)" }
           Remove-Item "dist/AutoPostEngine-$v-TestSetup.exe"
+          $incremental = Start-Process -FilePath "dist/AutoPostEngine-$v-TestUpdate.exe" -ArgumentList "/VERYSILENT" -PassThru
+          if (!$incremental.WaitForExit(120000) -or $incremental.ExitCode -ne 0) { Get-Content dist/test-error.txt -ErrorAction SilentlyContinue; throw "Incremental update failed" }
+          Remove-Item "dist/AutoPostEngine-$v-TestUpdate.exe"
+          Write-Host "Update bytes $((Get-Item dist/AutoPostEngine-$v-Update.exe).Length)"
           if ((Get-FileHash dist/smoke/AutoPostEngine.exe).Hash -ne (Get-FileHash dist/native/AutoPostEngine.exe).Hash) { throw "Wrong desktop runtime" }
           foreach ($file in @('Engine.exe','bin/ffmpeg.exe','bin/ffprobe.exe')) {
             if ((Get-FileHash "dist/smoke/$file").Hash -ne (Get-FileHash "dist/AutoPostEngine/$file").Hash) { throw "Wrong file: $file" }
@@ -98,12 +103,16 @@ jobs:
           if (!$remove.WaitForExit(90000)) { throw "Uninstaller timed out" }
           if ($remove.ExitCode -ne 0 -or (Test-Path dist/smoke/AutoPostEngine.exe) -or (Test-Path dist/smoke/Engine.exe) -or !(Test-Path dist/smoke/calendar.db)) { throw "Uninstall or data retention check failed" }
           Move-Item "dist/AutoPostEngine-$v-Setup.exe" dist/Setup.exe
+          Move-Item "dist/AutoPostEngine-$v-Update.exe" dist/Update.exe
+          if ((Get-Item dist/Update.exe).Length -ge (Get-Item dist/Setup.exe).Length) { throw "Invalid incremental installer" }
           git archive --format=zip --prefix=Auto-Post-Engine/ -o dist/source.zip HEAD
       - uses: actions/upload-artifact@v4
         with:
           name: windows
           path: |
             dist/Setup.exe
+            dist/Update.exe
+            dist/reuse.json
             dist/source.zip
           compression-level: 0
           retention-days: 3
@@ -131,10 +140,10 @@ jobs:
           echo >> "$notes"
           echo "Built from [$GITHUB_SHA]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA). Use the attached source.zip for the matching source." >> "$notes"
           cd dist
-          sha256sum Setup.exe source.zip > SHA256SUMS.txt
+          sha256sum Setup.exe Update.exe reuse.json source.zip > SHA256SUMS.txt
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" Setup.exe source.zip SHA256SUMS.txt --clobber
+            gh release upload "$tag" Setup.exe Update.exe reuse.json source.zip SHA256SUMS.txt --clobber
             gh release edit "$tag" --notes-file "../$notes"
           else
-            gh release create "$tag" Setup.exe source.zip SHA256SUMS.txt --target "$GITHUB_SHA" --title "Auto Post Engine $tag" --notes-file "../$notes"
+            gh release create "$tag" Setup.exe Update.exe reuse.json source.zip SHA256SUMS.txt --target "$GITHUB_SHA" --title "Auto Post Engine $tag" --notes-file "../$notes"
           fi

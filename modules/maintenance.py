@@ -34,26 +34,48 @@ def releases(channel,action):
         assets={a['name']:a['browser_download_url'] for a in release['assets']}
         name=next((k for k in assets if k.lower().endswith('setup.exe')),None)
         if name and 'SHA256SUMS.txt' in assets:
-            return dict(version=version,url=assets[name],name=name,checks=assets['SHA256SUMS.txt'],action=action)
+            return dict(delta=assets.get('Update.exe'), reuse=assets.get('reuse.json'),
+                        version=version,url=assets[name],name=name,checks=assets['SHA256SUMS.txt'],action=action)
     return {}
 
 
 def fetch_install(info,progress):
     with urlopen(info['checks'],timeout=15) as stream:
         sums=stream.read(65536).decode().splitlines()
-    digest=next(row.split()[0] for row in sums if row.split()[-1]==info['name'])
+    hashes={r.split()[1]:r.split()[0] for r in sums if len(r.split())==2}
     path=Path(data_dir(),'.studio','verified-'+info['version']+'.exe')
-    updater.download_update(info['url'],str(path),progress)
-    with path.open('rb') as stream:
-        if hashlib.file_digest(stream,'sha256').hexdigest()!=digest:
-            path.unlink()
-            raise ValueError('Installer checksum failed.')
-    return str(path)
+
+    def download(name,url):
+        updater.download_update(url,str(path),progress)
+        with path.open('rb') as stream:
+            if hashlib.file_digest(stream,'sha256').hexdigest()==hashes.get(name):
+                return str(path)
+        path.unlink()
+        raise ValueError('Installer checksum failed.')
+
+    if info.get('action')=='check' and info.get('delta') and info.get('reuse'):
+        try:
+            with urlopen(info['reuse'],timeout=15) as stream:
+                manifest=stream.read(4096)
+            if hashlib.sha256(manifest).hexdigest()==hashes.get('reuse.json') and reusable(json.loads(manifest)):
+                return download('Update.exe',info['delta'])
+        except (OSError,ValueError,updater.UpdateError):
+            pass
+    return download(info['name'],info['url'])
+
+
+def reusable(manifest):
+    for name in ('ffmpeg.exe','ffprobe.exe'):
+        with Path(app_dir(),'bin',name).open('rb') as stream:
+            if not isinstance(manifest,dict) or hashlib.file_digest(stream,'sha256').hexdigest()!=manifest.get(name):
+                return False
+    return True
+
 
 
 def dependencies():
-    import yt_dlp.version
-    current=yt_dlp.version.__version__
+    from importlib.metadata import version
+    current=version("yt-dlp")
     latest=get('https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest')['tag_name']
     ff=get('https://api.github.com/repos/FFmpeg/FFmpeg/tags?per_page=100')
     newest=next((r['name'] for r in ff if re.fullmatch(r'n\d+\.\d+(?:\.\d+)?',r['name'])),'unknown')
@@ -80,6 +102,10 @@ def archive(diagnostic):
                         finally:copy.close()
                         z.write(snapshot,name)
         if diagnostic:
+            for name in ('engine-crash.json','native-crash.json','worker-exit.json'):
+                path=root/'.studio'/name
+                if path.is_file() and path.stat().st_size<65536:
+                    z.write(path,name)
             import platform
             z.writestr('diagnostics.txt',json.dumps(dict(system=platform.platform(),free=shutil.disk_usage(root).free,
                 version=Path(app_dir(),'VERSION').read_text(),tools={n:bool(find_binary(n)) for n in ('ffmpeg','ffprobe')})))

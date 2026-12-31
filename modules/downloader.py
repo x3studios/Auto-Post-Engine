@@ -2,7 +2,7 @@ import hashlib
 import os
 import time
 
-import yt_dlp
+from modules import transfers
 
 from modules.paths import data_dir, bundled_bin_dir
 
@@ -60,7 +60,19 @@ class VideoDownloader:
         return candidate
 
     def download_video(self, url, progress_callback=None):
-        """Download a video. Returns the file path, or None on error."""
+        transfers.begin(url)
+        result = None
+        try:
+            result = self._download(url, progress_callback)
+            return result
+        finally:
+            if result:
+                transfers.update(url, "Downloaded", 100)
+            else:
+                transfers.update(url, "Cancelled" if self.cancelled else "Failed")
+
+    def _download(self, url, progress_callback):
+        import yt_dlp
         self.last_error = None
         self.last_title = None
         self.last_tags = ""
@@ -71,7 +83,10 @@ class VideoDownloader:
                 progress_callback(pct, msg)
 
         def progress_hook(d):
-            while getattr(self,"blocked",lambda: False)() and not self.cancelled:
+            while (getattr(self,"blocked",lambda: False)() or transfers.paused(url)) and not self.cancelled:
+                if not getattr(self,"active",lambda:True)():
+                    self.cancelled = True
+                    break
                 time.sleep(.3)
             if self.cancelled:
                 raise yt_dlp.utils.DownloadCancelled("Cancelled")
@@ -94,8 +109,10 @@ class VideoDownloader:
                 eta = _fmt_eta(d.get("eta"))
                 if eta:
                     parts.append(f"ETA {eta}")
+                transfers.update(url, "Downloading", pct, "  ·  ".join(parts))
                 report(pct, "  |  ".join(parts))
             elif status == "finished":
+                transfers.update(url, "Preparing", 100)
                 report(100, "Download complete. Preparing file...")
 
         ydl_opts = {
@@ -169,6 +186,7 @@ class VideoDownloader:
             return None
 
     def get_video_info(self, url):
+        import yt_dlp
         try:
             with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True}) as ydl:
                 info = ydl.extract_info(url, download=False)

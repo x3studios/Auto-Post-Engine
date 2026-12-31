@@ -122,11 +122,11 @@ internal sealed partial class Shell
         foreach(var kv in data["accounts"].AsObject())
         {
             string slot=kv.Key.Split('·').ElementAtOrDefault(1)?.Trim()??"default" ;
-            var portrait=new Outline("\uE77B",36);
+            var portrait=Portrait(kv.Key);
             bool active=slot==S("profile")&&kv.Key.Split('·').Last().Trim()==S("browser");
             var use=Btn(active?"Selected":"Use slot",()=>Send("queuePrefs","",new{profile=slot,browser=kv.Key.Split('·').Last().Trim()}));
             use.IsEnabled=!Bool("busy")&&!active;
-            var account=Split(portrait,Column(Text(kv.Key),Text("Verified   ·   "+kv.Value,13)),use);
+            var account=Split(portrait,Column(Text(UserName(kv.Key),14,true),Text(kv.Key+" · Verified "+kv.Value,13)),use);
             account.ColumnDefinitions[0].Width=account.ColumnDefinitions[2].Width=GridLength.Auto;
             accounts.Children.Add(account);
         }
@@ -163,6 +163,7 @@ internal sealed partial class Shell
                 Btn("Video & post options",Video));
         panel.Children.Add(Tile(Column(input,Row(Btn("Add link",()=>{Send("add",input.Text);input.Text="";}),
             Btn("Choose files…",Files)),options,actions)));
+        downloads=Column();ShowTransfers();panel.Children.Add(downloads);
         panel.Children.Add(Text("Videos   ·   "+Items("queue").Count,18,true));
         MediaList(panel);
     }
@@ -182,8 +183,10 @@ internal sealed partial class Shell
             if(Uri.TryCreate(details["avatar"]?.ToString(),UriKind.Absolute,out var avatar))icon.ProfilePicture=new BitmapImage(avatar);
             var actions=Row(Btn(enabled?"Pause":"Resume",()=>Send("toggle",url)),Btn("Rules",()=>Rule(f)),
                 Btn("Unfollow",async ()=>{if(await Ask("Unfollow channel?",Text(url),"Unfollow"))Send("unfollow",url);}));
-            panel.Children.Add(Tile(Column(Row(icon,Text(Short(details["name"]?.ToString()??url)+(details["verified"]?.GetValue<bool>()==true?"  ·  Verified":""),15,true)),
-                Text(Label(f["target"].ToString())+"   ·   "+f["mode"]+(enabled?"   ·   Next check "+f["due"]:"   ·   Paused")),actions)));
+            var channel=Tile(Column(Row(icon,Text(Short(details["name"]?.ToString()??url)+(details["verified"]?.GetValue<bool>()==true?"  ·  Verified":""),15,true)),
+                Text(Label(f["target"].ToString())+"   ·   "+f["mode"]+(enabled?"   ·   Next check "+f["due"]:"   ·   Paused")),actions));
+            channel.ContextFlyout=Actions((enabled?"Pause":"Resume",()=>Send("toggle",url)),("Posting rules…",()=>Rule(f)),("Copy channel link",()=>Copy(url)));
+            panel.Children.Add(channel);
         }
         if(Items("feeds").Count==0)panel.Children.Add(Empty("\uE768","Follow your first channel","Choose newest or random unseen videos."));
         panel.Children.Add(Text("Review inbox",18,true));
@@ -233,6 +236,27 @@ internal sealed partial class Shell
         var profile=Profile();
         var preset=Pick("Posting window","Custom","Custom","Weekdays","Weekends","Evenings","Random");
         var start=Number("Start hour",9);var end=Number("End hour",18,1,24);
+        var suggestions=Column();
+        void Suggest(){
+            suggestions.Children.Clear();
+            var groups=Items("metrics").Where(v=>v[0].ToString()==target.SelectedItem.ToString()&&v[3]!=null)
+                .GroupBy(v=>int.Parse(v[2].ToString().Substring(11,2))).Where(g=>g.Count()>=2)
+                .OrderByDescending(g=>g.Average(v=>N(v,3))).ThenByDescending(g=>g.Count()).ToArray();
+            if(groups.Length<2){
+                suggestions.Children.Add(Text("For time suggestions, refresh Analytics with two posts in each of two different hours for this platform.",13));return;
+            }
+            suggestions.Children.Add(Text("Suggested local times · ranked by mean lifetime views",14,true));
+            foreach(var group in groups.Take(2)){
+                int hour=group.Key;
+                suggestions.Children.Add(Btn($"{hour:D2}:00   ·   {group.Average(v=>N(v,3)):N0} views across {group.Count()} posts",()=>{
+                    var stamp=(day.Date?.Date??DateTime.Today).AddHours(hour);
+                    if(stamp<=DateTime.Now)stamp=DateTime.Today.AddDays(1).AddHours(hour);
+                    day.Date=new DateTimeOffset(stamp);time.Time=stamp.TimeOfDay;
+                    jitter.SelectedIndex=preset.SelectedIndex=0;
+                }));
+            }
+        }
+        target.SelectionChanged+=(_,_)=>Suggest();Suggest();
         var add=Btn("Schedule post",()=>{
             if(day.Date==null || string.IsNullOrWhiteSpace(source.Text)){Notice("Choose a date and video.");return;}
             var when=day.Date.Value.Date.Add(time.Time);
@@ -242,7 +266,7 @@ internal sealed partial class Shell
         },true);
         panel.Children.Add(Tile(Column(source,Adaptive(day,time,jitter),Adaptive(target,profile),Adaptive(preset,start,end),
             Text("Custom uses the time above. Other presets select a random time on the first matching day. Evenings use 18:00–22:00.",13),
-            Accent("Suggested hours   ·   "+string.Join("    ",Items("highlights").Select(v=>v.ToString()))),
+            suggestions,
             Text("One whole video. A random delay adds up to the selected minutes. Keep the app running. Overdue posts wait for an available slot.",13),add)));
         panel.Children.Add(Row(Btn("Previous",()=>{week=week.AddDays(-7);Render(false);}),
             Btn("Today",()=>{week=DateTime.Today;Render(false);}),Btn("Next",()=>{week=week.AddDays(7);Render(false);}),
@@ -254,6 +278,8 @@ internal sealed partial class Shell
                 string id=job["id"].ToString(),state=job["state"].ToString();
                 var item=Column(Text(job["due"].ToString().Substring(11,5)+"    "+Label(job["target"].ToString())+
                     "    ·    "+job["profile"]+"    ·    "+state,14,true),Text(Short(job["source"].ToString()),13));
+                var src=job["source"].ToString();
+                item.ContextFlyout=Actions(("Copy source",()=>Copy(src)),("Use in new post",()=>source.Text=src));
                 if(state=="Pending"){
                     item.CanDrag=true;
                     item.DragStarting+=(_,e)=>{e.Data.SetText("job:"+id);e.Data.RequestedOperation=DataPackageOperation.Move;};
@@ -350,7 +376,7 @@ internal sealed partial class Shell
         updateStatus=updateLine;
         checkUpdates=Btn("Check for updates",()=>Send("check"));
         RefreshUpdateButton();
-        var tools=Column(Text("Auto Post Engine   ·   0.5.1",17,true),
+        var tools=Column(Text("Auto Post Engine   ·   0.5.2",17,true),
             new HyperlinkButton{Content="Icons by Icons8",NavigateUri=new Uri("https://icons8.com/")},
             Row(Btn("Account setup",Accounts),checkUpdates,Btn("What’s new",Changes)),updateLine);
         if(data["offer"].AsObject().Count>0)tools.Children.Add(Btn("Download and install",async ()=>{

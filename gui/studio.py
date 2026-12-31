@@ -5,7 +5,7 @@ import queue
 import shutil
 import time
 from pathlib import Path
-from modules import maintenance as m, updater
+from modules import maintenance as m, updater, identities
 from modules.automation import quiet,choose_date
 from modules.paths import app_dir
 from modules.update_checks import reserve, remaining, AUTO_SECONDS
@@ -23,7 +23,7 @@ def login(client,slot,browser,popup=None):
     client.select_profile(slot)
     client.set_browser_preference(browser)
     try:
-        if client.start(popup=popup) and client.ensure_logged_in():return True
+        if client.start(popup=popup) and client.ensure_logged_in():return identities.read(client)
         raise ValueError(client.last_error or 'Not signed in.')
     finally:
         client.close()
@@ -48,14 +48,17 @@ class Studio:
         self.undo=[]
         self.previousSizes={}
         self.next_scan=self.next_metrics=self.next_update=self.next_profiles=0
-        self.next_cleanup=self.next_storage=self.next_dependencies=0
+        self.next_cleanup=self.next_storage=0
+        self.next_dependencies=time.time()+30
         self.free=self.savings=self.forecast=0
         self.session=None
         self.last_queue=self.plan.get('queue',[])
         old=self.w.state.load_state()
-        if old and old.get('active'):
+        if old and old.get('active') and isinstance(old.get('queue'),list) and all(isinstance(x,str) for x in old['queue']) and isinstance(old.get('current_index',0),int):
             self.last_queue=list(dict.fromkeys(self.last_queue+old['queue'][old.get('current_index',0):]))
             self.notice='Interrupted queue recovered. Check the destination before resuming.'
+            self.plan.set('queue',self.last_queue)
+            self.plan.event('Recovered',self.notice)
             self.w.state.clear_state()
         self.w.queue_list.addItems(self.last_queue)
         self.w._update_queue_buttons()
@@ -129,6 +132,9 @@ class Studio:
                 self.session=None
                 self.record(name,slot,browser,not job.exception())
                 if not job.exception():
+                    profiles=self.plan.get('identities',{})
+                    profiles[f'{name} · {slot} · {browser}']=job.result() or {}
+                    self.plan.set('identities',profiles)
                     from gui.app import set_combo_value
                     set_combo_value(self.w.profile,slot)
                     set_combo_value(self.w.browser_combo,browser)
@@ -374,11 +380,36 @@ class Studio:
             self.updateText='Checking releases…'
         elif action=='install':
             if self.offer:self.fetch_update()
-        elif action in ('login','setup','video','bulk','drop','undo','delete','cleanup','rule','unfollow','dismiss','hashtags'):
+        elif action in ('signOut','identity','login','setup','video','bulk','drop','undo','delete','cleanup','rule','unfollow','dismiss','hashtags'):
             if w._busy or w._lookup or self.session:
                 self.notice='Wait until the current task finishes.'
                 return True
-            if action=='login':
+            if action in ('signOut','identity'):
+                accounts=self.plan.get('accounts',{})
+                if value not in accounts:return True
+                profiles=self.plan.get('identities',{})
+                service,slot,_=value.split(' · ')
+                if action=='identity':
+                    info=profiles.setdefault(value,{})
+                    info['name']=args['name'].strip()[:80]
+                    photo=Path(args.get('photo',''))
+                    if photo.is_absolute() and not str(photo).startswith('\\\\') and photo.suffix.lower() in ('.png','.jpg','.jpeg') and photo.is_file():
+                        info['avatar']=photo.as_uri()
+                    self.notice='Local profile saved.'
+                else:
+                    try:
+                        identities.sign_out(getattr(w,service),slot)
+                    except OSError:
+                        self.notice='Could not clear this profile. Close its browser and retry.'
+                        return True
+                    for key in list(accounts):
+                        if key.startswith(f'{service} · {slot} · '):
+                            accounts.pop(key)
+                            profiles.pop(key,None)
+                    self.plan.set('accounts',accounts)
+                    self.notice='Signed out on this device.'
+                self.plan.set('identities',profiles)
+            elif action=='login':
                 self.session=[value,args['profile'],args['browser']]
                 self.submit('login',login,getattr(w,value),args['profile'],args['browser'],args.get('popup'))
                 self.notice='Complete sign-in in the small window.'

@@ -56,7 +56,8 @@ internal sealed partial class Shell
         var source=Pick("Platform",platform,"All","YouTube","TikTok");
         panel.Children.Add(Tile(Column(links,Text("API access is required. Use Help for setup. Figures show lifetime totals for videos published during the selected period.",13),
             Row(Btn("Refresh",()=>Send("analytics",links.Text),true),Btn("CSV",()=>Export(false)),Btn("PDF",()=>Export(true)),Text(S("refreshed"),13)))));
-        panel.Children.Add(Split(range,source));
+        var metric=Pick("Rank videos by","Views","Views","Likes","Comments");
+        panel.Children.Add(Split(range,source,metric));
         var graph=Column();panel.Children.Add(graph);
         void Draw(){
             graph.Children.Clear();
@@ -82,14 +83,23 @@ internal sealed partial class Shell
                 graph.Children.Add(Empty("\uE9D2","No published metrics in this period","Refresh your published links or choose a wider range."));
                 return;
             }
-            var detail=Text("Select a bar to inspect a video.");
-            var chart=Column(Text("Top videos by views",18,true),detail);
-            long max=Math.Max(1,current.Max(v=>N(v,3)));
-            foreach(var v in current.Take(10)){
-                var bar=new ProgressBar{Maximum=max,Value=N(v,3),Height=10};
-                var b=Btn(Short(v[1].ToString()),()=>detail.Text=$"{v[0]}   ·   {v[2]}   ·   {v[3]} views   ·   {Rate(v)} engagement");
+            int field=3+metric.SelectedIndex;
+            string unit=Value(metric);
+            var ranked=current.Where(v=>v[field]!=null).OrderByDescending(v=>N(v,field)).Take(10).ToArray();
+            var detail=Text(ranked.Length==0?"No reported "+unit+" for this selection.":"Point to or select a video for details.");
+            var chart=Column(Text("Top videos by "+unit,18,true),detail);
+            long max=Math.Max(1,ranked.Select(v=>N(v,field)).DefaultIfEmpty(0).Max());
+            foreach(var v in ranked){
+                string summary=$"{v[0]}   ·   {v[2]}   ·   {N(v,field):N0} {unit}   ·   {Rate(v)} engagement";
+                var bar=new ProgressBar{Maximum=max,Value=N(v,field),Height=10};
+                var b=Btn("",()=>detail.Text=summary);
                 b.HorizontalAlignment=HorizontalAlignment.Stretch;
-                chart.Children.Add(b);chart.Children.Add(bar);
+                b.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+                b.Content=Column(Text(Short(v[1].ToString())+"   ·   "+N(v,field).ToString("N0")),bar);
+                b.PointerEntered+=(_,_)=>detail.Text=summary;
+                b.GotFocus+=(_,_)=>detail.Text=summary;
+                b.ContextFlyout=Actions(("Copy title",()=>Copy(v[1].ToString())),("Copy metrics",()=>Copy(summary)));
+                chart.Children.Add(b);
             }
             graph.Children.Add(Tile(chart));
             foreach(var group in current.GroupBy(v=>v[0].ToString())){
@@ -115,6 +125,7 @@ internal sealed partial class Shell
             foreach(var v in current)graph.Children.Add(Tile(Column(Text(v[0]+" · "+v[1],16,true),Text(v[2]+"  ·  "+Rate(v)+" engagement",13),
                 Text((v[3]?.ToString()??"—")+" views    "+(v[4]?.ToString()??"—")+" likes    "+(v[5]?.ToString()??"—")+" comments"))));
         }
+        metric.SelectionChanged+=(_,_)=>Draw();
         range.SelectionChanged+=(_,_)=>{days=new[]{7,30,90,0}[range.SelectedIndex];Draw();};
         source.SelectionChanged+=(_,_)=>{platform=source.SelectedItem.ToString();Draw();};Draw();
     }

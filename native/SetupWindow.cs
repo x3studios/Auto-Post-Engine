@@ -270,7 +270,8 @@ internal sealed partial class SetupWindow:Window
                 component.Update("Preparing files",0);
             }
 
-            await Task.Run(()=>Unpack(cancellation.Token));
+            var installedPath=Test?Path.Combine(Path.GetDirectoryName(bundle),"smoke"):path.Text;
+            await Task.Run(()=>Unpack(cancellation.Token,installedPath));
             cancellation.Token.ThrowIfCancellationRequested();
             committing=true;pause.Visibility=Visibility.Collapsed;cancel.IsEnabled=false;
             stage.Text="Step 3 of 3   ·   Install";
@@ -314,7 +315,7 @@ internal sealed partial class SetupWindow:Window
         detail.Text=string.Join("\n",parts.Select(p=>$"{p.Label}   ·   {p.Size/1048576d:F1} MB"))+"\n"+name+"   ·   "+current+"%";
         overall.Update("Overall progress",total,animate);component.Update(name,current,animate && total!=100);estimate.Text=eta;
     }
-    void Unpack(CancellationToken token){
+    void Unpack(CancellationToken token,string installedPath){
         long size=parts.Sum(p=>p.Size),total=0;
         using var input=File.OpenRead(bundle);
         input.Position=input.Length-archiveSize-size;
@@ -323,6 +324,14 @@ internal sealed partial class SetupWindow:Window
         foreach(var part in parts){
             var temp=Path.Combine(Work,"payload.bin");
             var output=Path.Combine(Work,part.Output);
+            if(part.Size==0){
+                token.ThrowIfCancellationRequested();
+                File.Copy(Path.Combine(installedPath,"bin",part.Output),output,true);
+                using var local=File.OpenRead(output);
+                if(!part.Digest.Equals(Convert.ToHexString(SHA256.HashData(local)),StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Installed tools changed. Run the full Setup.exe.");
+                continue;
+            }
             long read=0,last=-1;
             using(var dest=File.Create(temp))
             using(var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256)){

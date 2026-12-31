@@ -54,6 +54,7 @@ class Prefetch:
 
     def run(self,index,url,client):
         client.rate=self.cfg.get('rate',0)/self.workers
+        client.active=self.active
         client.blocked=self.blocked
         def report(p,text):
             if index==self.current:

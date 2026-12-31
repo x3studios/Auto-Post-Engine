@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
-from modules import insights
+from modules import insights, transfers
 from modules.paths import find_binary
 from modules.planner import Planner
 
@@ -62,13 +62,15 @@ class Bridge(Studio):
         self.toast = ''
         self.restore = 0
         self.previous = None
-        self.next_refresh = 0
+        self.next_refresh = self.next_snapshot = 0
         self.locked = False
         window.bridge = self
         self.timer = QTimer(window)
         self.timer.timeout.connect(self.tick)
         self.timer.start(200)
         self.init_studio()
+        if not smoke:
+            QTimer.singleShot(0,self.tick)
         if smoke:
             window.scheduler.stop()
 
@@ -127,7 +129,11 @@ class Bridge(Studio):
                     w._start_batch(feed=opts,scheduled_url=source)
                     if not w._busy:
                         self.plan.finish(opts['calendar_id'],False)
-            self.snapshot()
+            now=time.monotonic()
+            if commands or w._busy or self.tasks or self.futures or self.session or now>=self.next_snapshot or self.notice!=getattr(self,'last_notice',None):
+                self.snapshot()
+                self.last_notice=self.notice
+                self.next_snapshot=now+(1 if w._busy or self.tasks or self.futures else 5)
         except Exception as exc:
             logging.exception('Desktop command failed')
             self.notice = str(exc)[:200]
@@ -141,6 +147,8 @@ class Bridge(Studio):
             w._quit()
         elif self.extended(action,value,args):
             return
+        elif action=='transferPause':
+            transfers.pause(value,args['paused'])
         elif action=='pause':
             if self.hold():self.notice='Download paused. Choose Continue or change automation preferences.'
             elif w._busy: w._toggle_pause()
@@ -179,7 +187,7 @@ class Bridge(Studio):
         elif action=='add':
             w.url_input.setText(value)
             w._add_to_queue()
-        elif action=='run':
+        elif action in ('run','retryDownload'):
             slot=w.profile.currentData()
             current=destination(self.plan.get('accounts',{}),slot,w.browser_combo.currentData())
             if value!=current or args['profile']!=slot:
@@ -190,7 +198,12 @@ class Bridge(Studio):
                 return
             set_combo_value(w.platform_combo,value)
             set_combo_value(w.profile,args['profile'])
-            if w.queue_list.count(): w._start_batch()
+            if action=='retryDownload':
+                source=args['source']
+                if source in self.current_queue() and any(t['source']==source and t['status'] in ('Failed','Cancelled') for t in transfers.snapshot()):
+                    w._start_batch(retry_source=source)
+                else:self.notice='This download is no longer waiting in the queue.'
+            elif w.queue_list.count(): w._start_batch()
             else: self.notice='Add a video first.'
         elif action in ('remove','top'):
             for i in range(w.queue_list.count()):
@@ -251,21 +264,26 @@ class Bridge(Studio):
         for source in queue[:20]:
             if source not in self.images and not source.startswith(('https://','http://')):
                 self.thumbnail(source)
-        history=w.db.get_all_history()
+        today=dt.date.today()
+        week=[str(today-dt.timedelta(days=n)) for n in range(6,-1,-1)]
+        history,posted,counts=w.db.overview(week[0])
         recent=[r[5] for r in history[:8] if r[5] and os.path.isfile(r[5])]
         for src in recent:
             if src not in self.images:self.thumbnail(src)
+        keep=set(queue+recent)
+        for src in self.images.keys()-keep:
+            self.images.pop(src,None)
+            self.details.pop(src,None)
         samples=self.plan.get('jobTimes',[])
         metrics=self.plan.get('metrics',[])
         events=list(self.plan.db.execute('SELECT stamp,status,detail FROM events ORDER BY id DESC LIMIT 100'))
-        week=[str(dt.date.today()-dt.timedelta(days=n)) for n in range(6,-1,-1)]
         accounts=self.plan.get("accounts",{})
-        state=dict(average=round(sum(samples)/len(samples)) if samples else 0,week={day:sum(r[2].startswith(day) and r[4]=='Posted' for r in history) for day in week},
+        state=dict(average=round(sum(samples)/len(samples)) if samples else 0,week={day:counts.get(day,0) for day in week},
                    details={s:self.details[s] for s in queue if s in self.details},queue=queue,images={s:self.images[s] for s in queue+recent if s in self.images},
                    busy=w._busy,paused=w.paused,status=w.status_text.text(),percent=w.live_pct.text(),
-                   history=history[:200],events=events,posted=sum(r[4]=='Posted' for r in history),
+                   history=history[:200],events=events,posted=posted,
                    failed=self.plan.db.execute("SELECT count(*) FROM events WHERE status='Failed'").fetchone()[0],
-                   accounts=accounts,restore=self.restore,toast=self.toast,
+                   transfers=transfers.snapshot(),identities=self.plan.get('identities',{}),accounts=accounts,restore=self.restore,toast=self.toast,
                    jobs=self.plan.entries(),youtube=self.plan.get('youtube',3),tiktok=self.plan.get('tiktok',3),
                    feeds=[dict(details=self.plan.get('profile:'+f['url'],{}),rule=f,url=f['url'],enabled=f['enabled'],target=f['platform'],mode=f['mode'],
                           due=dt.datetime.fromtimestamp(f['due']).strftime('%Y-%m-%d %H:%M')) for f in w.channels],

@@ -3,7 +3,6 @@ import random
 import re
 from urllib.parse import parse_qs, urlsplit
 
-import yt_dlp
 
 
 def channel_url(raw):
@@ -45,6 +44,7 @@ def short_form(url):
 
 
 def select_video(source, mode, seen, filters=None):
+    import yt_dlp
     source = channel_url(source)
     options = dict(quiet=True, no_warnings=True, extract_flat=True, playlistend=100,
                    socket_timeout=15, retries=2, lazy_playlist=True)

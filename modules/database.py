@@ -38,6 +38,8 @@ class HistoryManager:
 
             if "fingerprint" not in cols:
                 conn.execute("ALTER TABLE posted_videos ADD COLUMN fingerprint TEXT DEFAULT ''")
+            conn.execute("CREATE INDEX IF NOT EXISTS recent_posts ON posted_videos(date DESC)")
+            conn.execute("CREATE INDEX IF NOT EXISTS posting_dates ON posted_videos(status,date)")
             conn.execute("CREATE INDEX IF NOT EXISTS media_hash ON posted_videos(fingerprint)")
 
     def claim(self, source, target, slot, part):
@@ -99,6 +101,16 @@ class HistoryManager:
         """Propagate read failures so scheduling cannot mistake them for empty history."""
         with closing(self._connect()) as conn:
             return [row[0] for row in conn.execute("SELECT url FROM posted_videos")]
+
+    def overview(self, first_day):
+        """Bound UI data without truncating total counts or history exports."""
+        with closing(self._connect()) as db:
+            recent = db.execute("SELECT url,title,date,account,status,file_path,platform "
+                                "FROM posted_videos ORDER BY date DESC LIMIT 200").fetchall()
+            count = db.execute("SELECT COUNT(*) FROM posted_videos WHERE status='Posted'").fetchone()[0]
+            days = dict(db.execute("SELECT substr(date,1,10),COUNT(*) FROM posted_videos "
+                                   "WHERE status='Posted' AND date>=? GROUP BY 1", (first_day,)))
+            return recent, count, days
 
     def get_all_history(self):
         try:
