@@ -9,6 +9,10 @@ from modules.channels import video_key
 
 
 def fetch(links):
+    if not links.strip():
+        if not any(os.getenv(k,'').strip() for k in ('APE_YOUTUBE_API_KEY','APE_TIKTOK_TOKEN')):
+            raise ValueError('Missing credentials. Set APE_YOUTUBE_API_KEY or APE_TIKTOK_TOKEN and restart.')
+        raise ValueError('Enter a published video link before refreshing analytics.')
     ids = {video_key(link.strip()) for link in links.splitlines() if link.strip()}
     yt = sorted(k[3:] for k in ids if re.fullmatch(r'yt:[\w-]{11}',k))
     tt = sorted(k[3:] for k in ids if re.fullmatch(r'tt:\d+',k))
@@ -16,7 +20,7 @@ def fetch(links):
         raise ValueError('Use up to 50 YouTube and 20 TikTok published video links.')
     rows = []
     if yt:
-        key = os.getenv('APE_YOUTUBE_API_KEY')
+        key = os.getenv('APE_YOUTUBE_API_KEY','').strip()
         if not key:
             raise ValueError('Set APE_YOUTUBE_API_KEY and restart to load YouTube metrics.')
         url = 'https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id='+','.join(yt)
@@ -28,7 +32,7 @@ def fetch(links):
                 rows.append(['YouTube',info['title'],stamp.astimezone().strftime('%Y-%m-%d %H:%M'),
                              *[int(counts[k]) if k in counts else None for k in ('viewCount','likeCount','commentCount')]])
     if tt:
-        token = os.getenv('APE_TIKTOK_TOKEN')
+        token = os.getenv('APE_TIKTOK_TOKEN','').strip()
         if not token:
             raise ValueError('Set APE_TIKTOK_TOKEN with video.list permission and restart.')
         url = 'https://open.tiktokapis.com/v2/video/query/?fields=id,title,create_time,view_count,like_count,comment_count'

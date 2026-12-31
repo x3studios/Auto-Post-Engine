@@ -76,14 +76,14 @@ internal sealed partial class Shell : Window
         chrome.Size(1160,810,true);
         chrome.Surface.Children.Add(nav);
         var body=new Grid{Padding=new Thickness(24,12,24,16),RowSpacing=8};
-        foreach(var size in new[]{GridLength.Auto,new GridLength(1,GridUnitType.Star),GridLength.Auto})
+        foreach(var size in new[]{new GridLength(1,GridUnitType.Star),GridLength.Auto,GridLength.Auto})
             body.RowDefinitions.Add(new RowDefinition{Height=size});
-        body.Children.Add(info);
+        Grid.SetRow(info,2);body.Children.Add(info);
         var section=new Grid{RowSpacing=16};
         section.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});section.RowDefinitions.Add(new RowDefinition());
         var path=Row(heading,crumb);section.Children.Add(path);Grid.SetRow(host,1);section.Children.Add(host);
-        Grid.SetRow(section,1); body.Children.Add(section);
-        Grid.SetRow(status,2); body.Children.Add(status);
+        body.Children.Add(section);
+        Grid.SetRow(status,1); body.Children.Add(status);
         BuildChrome(body);
         ShowLogo();
         StartDesktop();
@@ -164,6 +164,7 @@ internal sealed partial class Shell : Window
         info.IsOpen=value.Length>0;
     }
     string S(string key)=>data[key]?.ToString()??"";
+    string StatusMessage()=>S("status").Trim().Equals("Ready. Add a link to begin.",StringComparison.OrdinalIgnoreCase)?"":S("status");
     bool Bool(string key)=>data[key]?.GetValue<bool>()??false;
     JsonArray Items(string key)=>data[key].AsArray();
     DateTime lastWrite;
@@ -231,7 +232,8 @@ internal sealed partial class Shell : Window
             if(old==null && hidden && Bool("hasTray")) AppWindow.Hide();
             if(wake!=data["restore"].GetValue<int>()){wake=data["restore"].GetValue<int>();if(old!=null)ShowHome();}
             if(lastNotice!=S("notice")){lastNotice=S("notice");Notice(lastNotice);}
-            status.Text=(Bool("busy")?S("percent")+"   ·   "+S("eta")+"   ":"")+S("status");
+            status.Text=(Bool("busy")?S("percent")+"   ·   "+S("eta")+"   ":"")+StatusMessage();
+            status.Visibility=status.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
             if(toast!=S("toast") && S("toast").Length>0){
                 toast=S("toast");
                 string text=toast.Split('|',2)[1];
@@ -243,16 +245,12 @@ internal sealed partial class Shell : Window
             if(smoke){
                 clock.Stop();
                 foreach(string name in names){page=name;Render(false);host.UpdateLayout();}
-                int initialWidth=goal;
-                SetRail(Narrow);
-                await System.Threading.Tasks.Task.Delay(360);
-                nav.UpdateLayout();
-                if(entries.Count!=names.Length+1||entries.Any(b=>b.Width!=48||b.Height!=48))
-                    throw new Exception("Compact navigation must have square buttons");
+                if(entries.Count!=names.Length+1||rail.Width!=Wide)throw new Exception("Navigation must stay expanded");
+                Notice("Missing credentials");
+                if(info.Severity!=InfoBarSeverity.Error||Grid.GetRow(info)!=2)throw new Exception("Invalid error toast");
                 foreach(var glyph in icons.Append("\uE77B"))
                     if(!File.Exists(Outline.Asset(glyph).LocalPath))throw new Exception("Missing sidebar artwork");
-                SetRail(initialWidth);
-                // Exercise populated lists and interrupted page and sidebar transitions without submitting jobs.
+                // Exercise populated lists and interrupted page transitions without submitting jobs.
                 Items("queue").Add("https://example.invalid/preview");
                 data["accounts"]["youtube · default · auto"]="Verified";
                 data["playlists"]["Sample"]=JsonNode.Parse("[\"https://example.invalid/preview\"]");
@@ -261,7 +259,6 @@ internal sealed partial class Shell : Window
                 Items("holds").Add(JsonNode.Parse("[\"review\",\"youtube\",\"default\",1]"));
                 data["options"]["advanced"]=true;
                 foreach(int index in new[]{1,4,5,6,2,0,3,1}){
-                    SetRail(goal==Wide?Narrow:Wide);
                     Go(index);host.UpdateLayout();
                     if(index==6){
                         if(entrance.Count<7)throw new Exception("Settings entrance omitted rows");
@@ -272,11 +269,11 @@ internal sealed partial class Shell : Window
                 }
                 await System.Threading.Tasks.Task.Delay(550);
                 if(entrance.Count!=0||heading.Opacity!=1)throw new Exception("Page fade did not settle");
-                if(workspace.Margin.Left!=goal || ((FrameworkElement)rail.Children[0]).Width!=goal || page!="Queue")throw new Exception("Transition did not settle");
+                if(workspace.Margin.Left!=Wide || ((FrameworkElement)rail.Children[0]).Width!=Wide || page!="Queue")throw new Exception("Transition did not settle");
 
                 if(indicators.Count(b=>b.Visibility==Visibility.Visible)!=1 || indicators[2].Visibility!=Visibility.Visible)
                     throw new Exception("Wrong active navigation marker");
-                if(nav.ActualWidth>=960 && (goal!=Wide||chrome.SearchArea.ActualWidth<300))
+                if(nav.ActualWidth>=960 && (rail.Width!=Wide||chrome.SearchArea.ActualWidth<300))
                     throw new Exception("Desktop navigation or search did not expand");
                 if(find.Visibility!=Visibility.Collapsed)throw new Exception("Search opened unexpectedly");
                 Search(true);nav.UpdateLayout();
@@ -285,6 +282,7 @@ internal sealed partial class Shell : Window
                 if(searchButton.Height!=32 || miniButton.Height!=helpButton.Height)
                     throw new Exception("Title bar actions are misaligned");
                 Mini();nav.UpdateLayout();
+                if(AppWindow.Size.Width>500*chrome.Scale)throw new Exception("Mini mode constrained by full window minimum");
                 if(compact.Visibility!=Visibility.Visible || chrome.Commands.Visibility!=Visibility.Visible ||
                    miniButton.Visibility!=Visibility.Visible || searchButton.Visibility!=Visibility.Collapsed)
                     throw new Exception("Mini mode lost its title bar");

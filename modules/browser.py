@@ -154,7 +154,7 @@ class BrowserSession:
             # Only the provider owns the form and authentication redirects.
             url = {
                 "youtube": "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fstudio.youtube.com%2F",
-                "tiktok": "https://www.tiktok.com/login?redirect_url=https%3A%2F%2Fwww.tiktok.com%2Fupload",
+                "tiktok": "https://www.tiktok.com/login/phone-or-email/email-username?redirect_url=https%3A%2F%2Fwww.tiktok.com%2Fupload",
             }[self.PROFILE]
             opts.add_argument(f"--app={url}")
             opts.add_argument(f"--window-size={width},{height}")

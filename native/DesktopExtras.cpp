@@ -67,7 +67,29 @@ extern "C" __declspec(dllexport) void TaskButtons(HWND hwnd,int state){
     }
     for(auto &b:buttons)if(b.hIcon)DestroyIcon(b.hIcon);
 }
+static bool miniMode=false;
+extern "C" __declspec(dllexport) void SetMiniMode(BOOL enabled){miniMode=enabled!=FALSE;}
+extern "C" __declspec(dllexport) void MinimumSize(HWND hwnd,int* width,int* height){
+    const auto dpi=GetDpiForWindow(hwnd);
+    *width=MulDiv(960,dpi,96);
+    *height=MulDiv(640,dpi,96);
+    MONITORINFO monitor={sizeof(MONITORINFO)};
+    if(GetMonitorInfo(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST),&monitor)){
+        const RECT& work=monitor.rcWork;
+        if(*width>work.right-work.left)*width=work.right-work.left;
+        if(*height>work.bottom-work.top)*height=work.bottom-work.top;
+    }
+}
 static LRESULT CALLBACK DeskProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data){
+    if(msg==WM_GETMINMAXINFO&&!miniMode){
+        auto result=DefSubclassProc(hwnd,msg,wp,lp);
+        auto& point=reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize;
+        int w,h;
+        MinimumSize(hwnd,&w,&h);
+        if(point.x<w)point.x=w;
+        if(point.y<h)point.y=h;
+        return result;
+    }
     auto cb=reinterpret_cast<Callback>(data);
     if(msg==taskReady){added=false;TaskButtons(hwnd,lastState<0?0:lastState);}
     if(msg==WM_HOTKEY&&wp==hot){cb(0);return 0;}

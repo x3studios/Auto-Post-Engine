@@ -9,7 +9,7 @@ class PopupTests(unittest.TestCase):
     def test_popup_is_limited_to_account_setup(self, chrome, profile):
         chrome.return_value.current_url = "data:,"
         client = BrowserSession()
-        for service, host in [("youtube", "accounts.google.com/ServiceLogin?"), ("tiktok", "www.tiktok.com/login?")]:
+        for service, host in [("youtube", "accounts.google.com/ServiceLogin?"), ("tiktok", "www.tiktok.com/login/phone-or-email/email-username?")]:
             client.PROFILE = service
             client._launch("chrome", [-700, 40, 560, 720])
             args = chrome.call_args.kwargs["options"].arguments

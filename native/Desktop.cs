@@ -23,6 +23,8 @@ internal sealed partial class Shell
     DesktopCallback desktopCallback;
     const string Library="DesktopExtras.dll";
     [DllImport(Library)] internal static extern void SetIdentity();
+    [DllImport(Library)] static extern void SetMiniMode(bool enabled);
+    [DllImport(Library)] static extern void MinimumSize(IntPtr window,out int width,out int height);
     [DllImport(Library)] static extern void ConnectDesktop(IntPtr window,DesktopCallback callback);
     [DllImport(Library)] static extern int JumpTasks();
     [DllImport(Library)] static extern void TaskButtons(IntPtr window,int state);
@@ -60,7 +62,8 @@ internal sealed partial class Shell
             try{
                 var r=Pref("bounds").Split(',').Select(int.Parse).ToArray();
                 var area=DisplayArea.GetFromRect(new RectInt32(r[0],r[1],r[2],r[3]),DisplayAreaFallback.Nearest).WorkArea;
-                int w=Math.Min(area.Width,Math.Max(540,r[2])),h=Math.Min(area.Height,Math.Max(380,r[3]));
+                MinimumSize(Handle,out int minWidth,out int minHeight);
+                int w=Math.Min(area.Width,Math.Max(minWidth,r[2])),h=Math.Min(area.Height,Math.Max(minHeight,r[3]));
                 AppWindow.MoveAndResize(new RectInt32(Math.Clamp(r[0],area.X,area.X+area.Width-w),Math.Clamp(r[1],area.Y,area.Y+area.Height-h),w,h));
             }catch(Exception){}
             if(On("max"))(AppWindow.Presenter as OverlappedPresenter)?.Maximize();
@@ -70,13 +73,15 @@ internal sealed partial class Shell
                 if(!await Verify()){Close();return;}
                 nav.Visibility=chrome.TitleRow.Visibility=Visibility.Visible;
             }
-            if(On("compactSidebar"))SetRail(Narrow);
         }
         desktopCallback=code=>DispatcherQueue.TryEnqueue(()=>{
             if(code==0)ShowHome();
             else if(data!=null&&Bool("busy"))Send(code==1?"pause":"stop");
         });
         ConnectDesktop(Handle,desktopCallback);
+        MinimumSize(Handle,out int requiredWidth,out int requiredHeight);
+        if(AppWindow.Presenter is OverlappedPresenter normal&&normal.State==OverlappedPresenterState.Restored)
+            AppWindow.Resize(new SizeInt32(Math.Max(requiredWidth,AppWindow.Size.Width),Math.Max(requiredHeight,AppWindow.Size.Height)));
         if(smoke){
             TaskButtons(Handle,1);TaskButtons(Handle,2);TaskButtons(Handle,0);
             Hotkey(Handle,false);Efficiency(false);

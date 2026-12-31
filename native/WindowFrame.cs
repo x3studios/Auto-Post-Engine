@@ -16,7 +16,6 @@ internal sealed class WindowFrame
 {
     public readonly Grid Root=new();
     public readonly Grid Surface=new();
-    public readonly StackPanel Leading=new(){Orientation=Orientation.Horizontal};
     public readonly Grid SearchArea=new(){VerticalAlignment=VerticalAlignment.Center};
     public Grid TitleRow=>top;
     public readonly StackPanel Commands=new(){Orientation=Orientation.Horizontal,
@@ -50,13 +49,11 @@ internal sealed class WindowFrame
         top.ColumnDefinitions.Add(new ColumnDefinition());
         top.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         top.ColumnDefinitions.Add(new ColumnDefinition());
-        top.Children.Add(Leading);
         Grid.SetColumn(drag,1);top.Children.Add(drag);
         Grid.SetColumn(SearchArea,2);top.Children.Add(SearchArea);
         Grid.SetColumn(Commands,3);top.Children.Add(Commands);
         Commands.HorizontalAlignment=HorizontalAlignment.Right;
-        if(owner is Shell)icon.Visibility=Visibility.Collapsed;
-        else Grid.SetColumnSpan(drag,3);
+        if(owner is not Shell)Grid.SetColumnSpan(drag,3);
         Root.Children.Add(top);Grid.SetRow(Surface,1);Root.Children.Add(Surface);
         window.Content=Root;
         if(custom){
@@ -82,9 +79,9 @@ internal sealed class WindowFrame
     void Layout(){
         var bar=window.AppWindow.TitleBar;
         double right=custom?(bar.RightInset>0?bar.RightInset/Scale:138):0;
-        top.Padding=new Thickness(window is Shell?4:16,0,0,0);
+        top.Padding=new Thickness(16,0,0,0);
         Commands.Margin=new Thickness(0,0,right+4,0);
-        SearchArea.Margin=new Thickness(0,0,window is Shell?92:0,0);
+        SearchArea.Margin=new Thickness(0,0,window is Shell?16:0,0);
         if(window is Shell){
             double width=Math.Max(0,Math.Min(516,Math.Min(Root.ActualWidth*.43,Root.ActualWidth-2*(right+104))));
             SearchArea.Width=width;

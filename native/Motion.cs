@@ -9,29 +9,6 @@ using Microsoft.UI.Composition;
 namespace Studio;
 internal sealed partial class Shell
 {
-    // Width affects hit testing and text layout. Retarget from the current
-    // displayed value, and detach the frame callback as soon as it settles.
-    sealed class ResizeMotion {
-        readonly Stopwatch time=new();
-        Action<double> apply;
-        double start,end;
-        public void Stop(){
-            if(time.IsRunning)CompositionTarget.Rendering-=Frame;
-            time.Reset();apply=null;
-        }
-        public void Run(double from,double to,bool instant,Action<double> update){
-            Stop();
-            if(instant||from==to){update(to);return;}
-            start=from;end=to;apply=update;
-            update(from);time.Start();CompositionTarget.Rendering+=Frame;
-        }
-        void Frame(object sender,object args){
-            double t=Math.Min(1,time.Elapsed.TotalMilliseconds/210);
-            var update=apply;
-            if(t==1){Stop();update(end);}
-            else update(start+(end-start)*(1-Math.Pow(1-t,3)));
-        }
-    }
     static Grid Adaptive(params FrameworkElement[] cells){
         var grid=Split(cells);
         grid.RowSpacing=16;
@@ -74,7 +51,7 @@ internal sealed partial class Shell
             // Keep long lists responsive without letting later rows jump ahead.
             delay+=Math.Min(32,(320-delay)*.25);
         }
-        entrance.Add((status,status.Opacity,delay));
+        if(entrance.Count==0)return;
         entranceOffset=elapsed;
         entranceTime.Start();
         CompositionTarget.Rendering+=EntranceFrame;
@@ -127,7 +104,7 @@ internal sealed partial class Shell
             if(frames++>0)worst=Math.Max(worst,now-previous);
             previous=now;
         }
-        output.Text="Measuring rendering for 4 seconds. Try opening the sidebar.";
+        output.Text="Measuring rendering for 4 seconds. Try scrolling or changing pages.";
         CompositionTarget.Rendering+=Sample;
         try{await System.Threading.Tasks.Task.Delay(4000);}
         finally{CompositionTarget.Rendering-=Sample;}

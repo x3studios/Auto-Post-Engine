@@ -67,7 +67,7 @@ internal sealed partial class Shell
         bool first=Bool("first");
         var profile=Profile();
         if(first)profile.SelectedIndex=0;
-        var feedback=Text("Choose a service to sign in. The window closes after verification. Connect both to post to both.");
+        var feedback=Text("YouTube uses your Google Account email and password. TikTok accepts a username or email and password. Enter them in the service’s own window.");
         var controls=Column(feedback);
         if(!first)controls.Children.Add(Split(profile,browser));
         var buttons=Row();

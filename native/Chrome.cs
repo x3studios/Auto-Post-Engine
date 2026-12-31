@@ -25,7 +25,7 @@ internal sealed partial class Shell
     readonly WindowFrame chrome;
     readonly List<Border> indicators=new();
     readonly AutoSuggestBox find=new(){PlaceholderText="Find a page or setting   ·   Ctrl+K",VerticalAlignment=VerticalAlignment.Center,Visibility=Visibility.Collapsed};
-    Button backButton,searchButton,miniButton,helpButton,pauseMini;
+    Button searchButton,miniButton,helpButton,pauseMini;
     SizeInt32 savedSize;
     bool maximized;
     readonly TextBlock miniHeading=Text("Ready",16,true),miniPct=Accent("",15),miniEta=Text("",12);
@@ -34,14 +34,11 @@ internal sealed partial class Shell
     readonly Stopwatch counterTime=new();
     readonly Dictionary<string,double> starts=new();
     bool counting;
-    readonly ResizeMotion railMotion=new();
     readonly TextBlock profileTitle=Text("Accounts",14,true),profileDetail=Text("Connect a service",13);
     readonly Outline avatar=new("\uE77B",56);
-    Button railToggle;
-    bool autoCompact;
     bool searching;
     Grid workspace;
-    const int Wide=300,Narrow=64;
+    const int Wide=300;
     readonly DispatcherTimer dismiss=new(){Interval=TimeSpan.FromSeconds(7)};
     readonly Dictionary<string,double> counts=new();
     readonly Dictionary<string,(TextBlock label,int goal)> counters=new();
@@ -57,7 +54,6 @@ internal sealed partial class Shell
     readonly TextBlock miniText=Text("",15,true);
     readonly ProgressBar miniProgress=new(){Minimum=0,Maximum=100};
     readonly Grid compact=new(){Padding=new Thickness(16),Visibility=Visibility.Collapsed};
-    int goal=Wide;
     bool detached,mini,reduced,dialog,guardShown;
 
     string condition="",lastClipboard="";
@@ -67,12 +63,9 @@ internal sealed partial class Shell
     bool Option(string key)=>data["options"][key].GetValue<bool>();
     void BuildChrome(Grid body){
         reduced=!smoke&&!new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
-        backButton=WindowFrame.IconButton("\uE72B","Back",()=>Travel(true));
-        backButton.IsEnabled=false;
         searchButton=WindowFrame.IconButton("\uE721","Search",()=>Search(!searching));
         miniButton=WindowFrame.IconButton("\uE8A7","Mini mode",Mini);
         helpButton=WindowFrame.IconButton("\uE897","Help",()=>Help(""));
-        chrome.Leading.Children.Add(backButton);
         chrome.SearchArea.Children.Add(searchButton);
         chrome.SearchArea.Children.Add(find);
         searchButton.ClearValue(FrameworkElement.WidthProperty);
@@ -131,22 +124,7 @@ internal sealed partial class Shell
         entries[0].Content=Row(avatar,identity);
         entries[0].Height=80;entries[0].Margin=new Thickness(0,0,0,12);
         for(int i=0;i<names.Length;i++){int index=i;Entry(icons[i],names[i],()=>Go(index));}
-        railToggle=WindowFrame.IconButton("\uE700","Collapse sidebar",()=>{
-            if(data==null)return;
-            autoCompact=false;
-            SetRail(goal==Wide?Narrow:Wide);
-            Save("compactSidebar",goal==Narrow?"true":"false");
-        });
-        chrome.Leading.Children.Add(railToggle);
         nav.Children.Add(split);nav.Children.Add(compact);
-        nav.SizeChanged+=(_,e)=>{
-            if(mini||e.NewSize.Width<=0)return;
-            if(e.NewSize.Width<960&&goal==Wide){autoCompact=true;SetRail(Narrow);}
-            else if(e.NewSize.Width>=960&&autoCompact){
-                autoCompact=false;
-                if(!On("compactSidebar"))SetRail(Wide);
-            }
-        };
         BuildMini();
 
         dismiss.Tick+=(_,_)=>Dismiss();
@@ -191,13 +169,6 @@ internal sealed partial class Shell
                 slide.Duration=TimeSpan.FromMilliseconds(200);marker.StartAnimation(slide);
             }
         }
-        backButton.Visibility=mini?Visibility.Collapsed:Visibility.Visible;
-        backButton.IsEnabled=back.Count>0;
-        if(back.Count>0){
-            var hint="Back to "+names[back.Peek()]+"  (Alt+Left)";
-            ToolTipService.SetToolTip(backButton,hint);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(backButton,hint);
-        }
         page=names[i];
         for(int n=0;n<entries.Count;n++){
             bool selected=n==i+1;
@@ -208,31 +179,6 @@ internal sealed partial class Shell
     }
     static CubicBezierEasingFunction Ease(Compositor compositor)=>
         compositor.CreateCubicBezierEasingFunction(new Vector2(.16f,1f),new Vector2(.3f,1f));
-
-    void SetRail(int width){
-        if(width==goal)return;
-        goal=width;
-        var hint=width==Narrow?"Expand sidebar":"Collapse sidebar";
-        ToolTipService.SetToolTip(railToggle,hint);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(railToggle,hint);
-
-        railMotion.Run(rail.Width,width,reduced,w=>{
-            rail.Width=((FrameworkElement)rail.Children[0]).Width=w;
-            workspace.Margin=new Thickness(w,0,0,0);
-            foreach(var button in entries){
-                var label=(FrameworkElement)((StackPanel)button.Content).Children[1];
-                double t=Math.Clamp((w-Narrow)/(Wide-Narrow),0,1);
-                bool account=button==entries[0];
-                button.Height=48+(account?32:-12)*t;
-                button.Width=w==Narrow?48:double.NaN;
-                button.HorizontalContentAlignment=w==Narrow?HorizontalAlignment.Center:HorizontalAlignment.Left;
-                if(account)avatar.Width=avatar.Height=32+24*t;
-                label.Visibility=w<=Narrow+16?Visibility.Collapsed:Visibility.Visible;
-                label.Opacity=Math.Clamp((w-Narrow-48)/96,0,1);
-                label.MaxWidth=Math.Max(0,w-Narrow-12);
-            }
-        });
-    }
 
     void Animate(ScrollViewer viewer,bool enabled){
         if(enabled && !reduced && AppWindow.IsVisible){
@@ -287,7 +233,7 @@ internal sealed partial class Shell
     void RefreshMini(){
         bool busy=Bool("busy"),paused=Bool("paused");
         miniHeading.Text=!busy?"Ready":paused?"Paused":"Batch in progress";
-        miniText.Text=S("status");
+        miniText.Text=StatusMessage();
         miniPct.Text=busy?S("percent"):"";
         miniEta.Text=busy&&!paused&&S("eta")!=""?S("eta"):Items("queue").Count+" in queue";
         miniProgress.Value=int.TryParse(S("percent").TrimEnd('%'),out int n)?Math.Clamp(n,0,100):0;
@@ -301,6 +247,7 @@ internal sealed partial class Shell
     void Mini(){
         if(data==null)return;
         Search(false);mini=!mini;
+        SetMiniMode(mini);
         var p=AppWindow.Presenter as OverlappedPresenter;
         if(mini){
             maximized=p?.State==OverlappedPresenterState.Maximized;
@@ -309,9 +256,7 @@ internal sealed partial class Shell
         }
         nav.Children[0].Visibility=mini?Visibility.Collapsed:Visibility.Visible;
         compact.Visibility=mini?Visibility.Visible:Visibility.Collapsed;
-        backButton.Visibility=mini?Visibility.Collapsed:Visibility.Visible;
-        backButton.IsEnabled=back.Count>0;
-        railToggle.Visibility=chrome.SearchArea.Visibility=searchButton.Visibility=helpButton.Visibility=mini?Visibility.Collapsed:Visibility.Visible;
+        chrome.SearchArea.Visibility=searchButton.Visibility=helpButton.Visibility=mini?Visibility.Collapsed:Visibility.Visible;
         ((Outline)miniButton.Content).Set(mini?"\uE740":"\uE8A7");
         string label=mini?"Full window":"Mini mode";
         ToolTipService.SetToolTip(miniButton,label);
@@ -336,7 +281,10 @@ internal sealed partial class Shell
     }
     void ToastActions(string text){
         dismiss.Stop();dismiss.Start();
-        info.Severity=text.Contains("failed",StringComparison.OrdinalIgnoreCase)?InfoBarSeverity.Error:
+        bool error=new[]{"failed","missing credentials","no credentials","credentials required",
+            "APE_YOUTUBE_API_KEY","APE_TIKTOK_TOKEN","Metrics unavailable","No accessible videos",
+            "Enter a published","Use up to 50 YouTube"}.Any(term=>text.Contains(term,StringComparison.OrdinalIgnoreCase));
+        info.Severity=error?InfoBarSeverity.Error:
             text.Contains("saved")||text.Contains("verified")||text.Contains("Restored")?InfoBarSeverity.Success:InfoBarSeverity.Informational;
         info.ActionButton=text.Contains("removed from queue")?Btn("Undo",()=>Send("undo")):
             Btn("Copy details",()=>Copy(text));
@@ -389,7 +337,7 @@ internal sealed partial class Shell
     }
     void StopEffects(){
         SetThreadExecutionState(0x80000000u);
-        FinishEntrance();StopCounting();dismiss.Stop();railMotion.Stop();
+        FinishEntrance();StopCounting();dismiss.Stop();
         if(!smoke)Clipboard.ContentChanged-=ClipboardChanged;
     }
 }

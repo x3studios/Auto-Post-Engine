@@ -32,7 +32,7 @@ internal sealed partial class Shell
         foreach(var item in items)Save("hide"+item.Content,item.IsChecked==true?"false":"true");
         Render(false);
     }
-    string LiveText()=>string.Join("   ·   ",new[]{S("status"),S("percent"),S("eta")}.Where(x=>x!=""));
+    string LiveText()=>string.Join("   ·   ",new[]{StatusMessage(),S("percent"),S("eta")}.Where(x=>x!=""));
     FrameworkElement Week(){
         var row=Row();row.Spacing=5;
         var result=Text("Select a day to see posted videos",13);
