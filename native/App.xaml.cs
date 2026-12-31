@@ -210,7 +210,7 @@ internal sealed partial class Shell : Window
                 if(old==null){
                     var args=Environment.GetCommandLineArgs().Skip(1).ToArray();
                     if(args.Length==2)Launch(args);
-                    else if(!hidden&&On("mini")&&!Bool("first")&&File.Exists(Path.Combine(Home,"last-version.txt"))&&File.ReadAllText(Path.Combine(Home,"last-version.txt"))=="0.4.0")Mini();
+                    else if(!hidden&&On("mini")&&!Bool("first")&&File.Exists(Path.Combine(Home,"last-version.txt"))&&File.ReadAllText(Path.Combine(Home,"last-version.txt"))=="0.4.1")Mini();
                 }
                 DesktopState();UpdateChrome(old);
             }
@@ -257,13 +257,17 @@ internal sealed partial class Shell : Window
                 if(compact.Visibility!=Visibility.Visible || chrome.Commands.Visibility!=Visibility.Visible ||
                    miniButton.Visibility!=Visibility.Visible || searchButton.Visibility!=Visibility.Collapsed)
                     throw new Exception("Mini mode lost its title bar");
+                Pop(pauseMini);Pop(pauseMini);
                 Mini();nav.UpdateLayout();
+                Notice("Preferences saved");nav.UpdateLayout();
+                Pop(info);Pop(info);
+                await System.Threading.Tasks.Task.Delay(200);
                 if(nav.Children[0].Visibility!=Visibility.Visible)throw new Exception("Full workspace did not return");
                 Travel(true);Travel(false);
                 if(page!="Queue")throw new Exception("History did not restore the queue");
                 RunCommand("Windows integration");nav.UpdateLayout();
                 if(!sections["Windows integration"].IsExpanded)throw new Exception("Settings search failed");
-                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.4.0");
+                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.4.1");
                 Quit();clock.Start();return;
             }
             string keys=page switch{
@@ -290,7 +294,7 @@ internal sealed partial class Shell : Window
         var story=new Storyboard(); story.Children.Add(animation);host.Children.Add(surface);
         panel.Loaded+=(_,_)=>{
             story.Begin();
-            var c=Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(sheen).Compositor;
+            var c=CompositionTarget.GetCompositorForCurrentThread();
             var slide=c.CreateVector3KeyFrameAnimation();slide.Target="Translation";
             slide.InsertKeyFrame(0,new System.Numerics.Vector3(-150,0,0));slide.InsertKeyFrame(1,new System.Numerics.Vector3((float)host.ActualWidth,0,0));
             slide.Duration=TimeSpan.FromMilliseconds(1250);

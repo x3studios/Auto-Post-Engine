@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics;
 using System.Numerics;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Composition;
@@ -29,7 +28,7 @@ internal sealed partial class Shell
     }
     void Reveal(UIElement item,int delay=0){
         if(reduced)return;
-        var c=ElementCompositionPreview.GetElementVisual(item).Compositor;
+        var c=CompositionTarget.GetCompositorForCurrentThread();
         var fade=c.CreateScalarKeyFrameAnimation();
         fade.Target="Opacity";fade.InsertKeyFrame(0,.25f);fade.InsertKeyFrame(1,1,Ease(c));
         fade.DelayBehavior=AnimationDelayBehavior.SetInitialValueBeforeDelay;
@@ -39,7 +38,7 @@ internal sealed partial class Shell
     void Pop(FrameworkElement item){
         if(reduced)return;
         item.CenterPoint=new Vector3((float)item.ActualWidth/2,(float)item.ActualHeight/2,0);
-        var c=ElementCompositionPreview.GetElementVisual(item).Compositor;
+        var c=CompositionTarget.GetCompositorForCurrentThread();
         var spring=c.CreateSpringVector3Animation();
         spring.Target="Scale";spring.InitialValue=new Vector3(.82f,.82f,1);spring.FinalValue=Vector3.One;
         spring.Period=TimeSpan.FromMilliseconds(165);spring.DampingRatio=.72f;
@@ -48,7 +47,7 @@ internal sealed partial class Shell
     async void Dismiss(){
         dismiss.Stop();
         if(!reduced){
-            var c=ElementCompositionPreview.GetElementVisual(info).Compositor;
+            var c=CompositionTarget.GetCompositorForCurrentThread();
             var fade=c.CreateScalarKeyFrameAnimation();fade.Target="Opacity";
             fade.InsertKeyFrame(0,1);fade.InsertKeyFrame(1,0);fade.Duration=TimeSpan.FromMilliseconds(110);
             info.StartAnimation(fade);

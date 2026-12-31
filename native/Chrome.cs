@@ -54,7 +54,7 @@ internal sealed partial class Shell
     bool Advanced=>data["options"]["advanced"].GetValue<bool>();
     bool Option(string key)=>data["options"][key].GetValue<bool>();
     void BuildChrome(Grid body){
-        reduced=!new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
+        reduced=!smoke&&!new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
         searchButton=WindowFrame.IconButton("\uE721","Search",()=>Search(find.Visibility!=Visibility.Visible));
         miniButton=WindowFrame.IconButton("\uE8A7","Mini mode",Mini);
         helpButton=WindowFrame.IconButton("\uE897","Help",()=>Help(""));
@@ -84,6 +84,8 @@ internal sealed partial class Shell
         body.Margin=new Thickness(Wide,0,0,0);
         body.Background=new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         split.Children.Add(rail);split.Children.Add(body);
+        // Only the rail needs a backing visual for its clip. Never animate its
+        // UIElement transforms directly. Other controls use the thread compositor.
         var visual=ElementCompositionPreview.GetElementVisual(rail);
         railMask=visual.Compositor.CreateInsetClip();
         visual.Clip=railMask;
@@ -122,7 +124,7 @@ internal sealed partial class Shell
     void Search(bool open){
         if(!open){find.IsSuggestionListOpen=false;find.Text="";}
         else if(!reduced){
-            var c=ElementCompositionPreview.GetElementVisual(find).Compositor;
+            var c=CompositionTarget.GetCompositorForCurrentThread();
             var fade=c.CreateScalarKeyFrameAnimation();
             fade.Target="Opacity";fade.InsertKeyFrame(0,.2f);fade.InsertKeyFrame(1,1,Ease(c));
             fade.Duration=TimeSpan.FromMilliseconds(140);
@@ -145,7 +147,7 @@ internal sealed partial class Shell
             if(i!=0)Save("last",names[i]);
             if(!reduced){
                 var marker=indicators[i+1];
-                var c=ElementCompositionPreview.GetElementVisual(marker).Compositor;
+                var c=CompositionTarget.GetCompositorForCurrentThread();
                 var slide=c.CreateVector3KeyFrameAnimation();slide.Target="Translation";
                 slide.InsertKeyFrame(0,new Vector3(0,(previous-i)*44,0));
                 slide.InsertKeyFrame(1,Vector3.Zero,Ease(c));
@@ -201,7 +203,7 @@ internal sealed partial class Shell
 
     void Animate(ScrollViewer viewer,bool enabled){
         if(enabled && !reduced && AppWindow.IsVisible){
-            var c=ElementCompositionPreview.GetElementVisual(viewer).Compositor;
+            var c=CompositionTarget.GetCompositorForCurrentThread();
             var slide=c.CreateVector3KeyFrameAnimation();
             slide.Target="Translation";
             slide.InsertKeyFrame(0,new Vector3(20*direction,direction==0?10:0,0));
@@ -339,8 +341,8 @@ internal sealed partial class Shell
             CheckConditions();
             if(data["free"].GetValue<double>()<Math.Max(2,data["forecast"].GetValue<double>()))Notice("Low storage. Free space before starting a batch.");
             var marker=Path.Combine(Home,"last-version.txt");
-            bool updated=!File.Exists(marker)||File.ReadAllText(marker)!="0.4.0";
-            try{File.WriteAllText(marker,"0.4.0");}catch(IOException){}
+            bool updated=!File.Exists(marker)||File.ReadAllText(marker)!="0.4.1";
+            try{File.WriteAllText(marker,"0.4.1");}catch(IOException){}
             if(!hidden){if(Bool("first"))Accounts();else if(updated)Changes();}
         }
         if(S("hold")=="")guardShown=false;

@@ -66,7 +66,7 @@ jobs:
             Get-Content dist/test-steps.txt -ErrorAction SilentlyContinue
             throw "Installer timed out"
           }
-          if ($test.ExitCode -ne 0) { Get-Content dist/test-error.txt -ErrorAction SilentlyContinue; throw "Installer smoke test failed: $($test.ExitCode)" }
+          if ($test.ExitCode -ne 0 -or (Test-Path dist/test-error.txt)) { Get-Content dist/test-error.txt -ErrorAction SilentlyContinue; throw "Installer smoke test failed: $($test.ExitCode)" }
           Remove-Item "dist/AutoPostEngine-$v-TestSetup.exe"
           if ((Get-FileHash dist/smoke/AutoPostEngine.exe).Hash -ne (Get-FileHash dist/native/AutoPostEngine.exe).Hash) { throw "Wrong desktop runtime" }
           foreach ($file in @('Engine.exe','bin/ffmpeg.exe','bin/ffprobe.exe')) {
@@ -78,7 +78,7 @@ jobs:
           $v = (Get-Content VERSION -Raw).Trim()
           $env:QT_QPA_PLATFORM = "offscreen"
           $process = Start-Process -FilePath "dist/smoke/AutoPostEngine.exe" -ArgumentList "--smoke-test" -PassThru
-          if (!$process.WaitForExit(60000) -or $process.ExitCode -ne 0 -or !(Test-Path dist/smoke/smoke-ok)) {
+          if (!$process.WaitForExit(60000) -or $process.ExitCode -ne 0 -or (Test-Path dist/smoke/native-error.txt) -or !(Test-Path dist/smoke/smoke-ok)) {
             Get-Content dist/smoke/native-error.txt -ErrorAction SilentlyContinue
             Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-3)} -ErrorAction SilentlyContinue | Where-Object Message -match 'AutoPostEngine|Engine.exe' | Select-Object -First 4 -ExpandProperty Message
             throw "Packaged app could not open all seven native screens"

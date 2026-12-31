@@ -3,7 +3,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Numerics;
-using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Media;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -41,7 +41,9 @@ internal sealed partial class SetupWindow:Window
     readonly ManualResetEventSlim resume=new(true);
     CancellationTokenSource cancellation;
     bool active,committing,done;
-    readonly bool animate=new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
+    // Exercise the same animations on Windows build agents with effects disabled.
+    readonly bool animate=Test||(!Silent&&new Windows.UI.ViewManagement.UISettings().AnimationsEnabled);
+    bool logoStarted;
 
     internal static void Fail(Exception e){
         Environment.ExitCode=1;
@@ -89,7 +91,7 @@ internal sealed partial class SetupWindow:Window
             if(width<=0)return;
             var end=new Vector3((target/100f-1)*width,0,0);
             if(!animate){fill.Translation=end;return;}
-            var c=ElementCompositionPreview.GetElementVisual(fill).Compositor;
+            var c=CompositionTarget.GetCompositorForCurrentThread();
             var slide=c.CreateVector3KeyFrameAnimation();
             slide.Target="Translation";
             slide.Duration=TimeSpan.FromMilliseconds(155);
@@ -185,10 +187,10 @@ internal sealed partial class SetupWindow:Window
         progress.Children.Add(new Expander{Header="Installation details",Content=detail,HorizontalAlignment=HorizontalAlignment.Stretch});
         var logo=new Image{Height=38,Width=38,Source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory,"icon.png")))};
         if(animate)logo.Loaded+=(_,_)=>{
-            var c=ElementCompositionPreview.GetElementVisual(logo).Compositor;
+            var c=CompositionTarget.GetCompositorForCurrentThread();
             var zoom=c.CreateVector3KeyFrameAnimation();zoom.Target="Scale";zoom.Duration=TimeSpan.FromMilliseconds(240);
             zoom.InsertKeyFrame(0,new Vector3(.7f,.7f,1));zoom.InsertKeyFrame(1,Vector3.One);
-            logo.CenterPoint=new Vector3(19,19,0);logo.StartAnimation(zoom);
+            logo.CenterPoint=new Vector3(19,19,0);logo.StartAnimation(zoom);logoStarted=true;
         };
         content.Children.Add(Pair(heading,logo));content.Children.Add(stage);content.Children.Add(hint);content.Children.Add(error);
         content.Children.Add(preferences);content.Children.Add(progress);
@@ -207,10 +209,14 @@ internal sealed partial class SetupWindow:Window
         start.Click+=async(_,_)=>await Run();
         frame.Root.Loaded+=async(_,_)=>{
             frame.Size(560,666,true);
+            if(Test){
+                await Task.Delay(300);
+                if(!logoStarted){Fail(new InvalidOperationException("Setup logo animation was not exercised."));Close();return;}
+            }
             if(Silent)await Run();
         };
         Activate();
-        if(Silent)AppWindow.Hide();
+        if(Silent&&!Test)AppWindow.Hide();
     }
 
     void Cancel(){
@@ -245,11 +251,13 @@ internal sealed partial class SetupWindow:Window
             frame.Size(560,562,true);
             frame.Root.UpdateLayout();
             if(Test){
-                foreach(var n in new[]{0,1,50,100}){
-                    overall.Update("Overall progress",n);component.Update("FFprobe media inspector",n);
+                foreach(var n in new[]{0,1,50,100,0,35,100}){
+                    overall.Update("Overall progress",n,n!=0);component.Update("FFprobe media inspector",n,n!=0);
+                    await Task.Delay(40);
                     frame.Root.UpdateLayout();overall.Check();component.Check();
                 }
                 overall.Update("Overall progress",0);
+                component.Update("Preparing files",0);
             }
 
             await Task.Run(()=>Unpack(cancellation.Token));
