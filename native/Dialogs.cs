@@ -106,7 +106,7 @@ internal sealed partial class Shell
         var notes=Column();
         foreach(var file in Directory.GetFiles(dir,"v*.md").Where(f=>Version.TryParse(Path.GetFileNameWithoutExtension(f).Substring(1),out _)).OrderByDescending(x=>x))
             notes.Children.Add(new Expander{Header=Path.GetFileNameWithoutExtension(file),
-                HorizontalAlignment=HorizontalAlignment.Stretch,IsExpanded=file.EndsWith("v0.4.8.md"),
+                HorizontalAlignment=HorizontalAlignment.Stretch,IsExpanded=file.EndsWith("v0.4.9.md"),
                 Content=Text(File.ReadAllText(file).Replace("**","").Replace("## ",""))});
         await Ask("What’s new",notes,"","Close");
     }
