@@ -86,10 +86,11 @@ internal sealed partial class Shell
     }
     static FrameworkElement Locate(FrameworkElement element,string query){
         var name=element switch{
-            ToggleSwitch t=>t.Header,ComboBox c=>c.Header,NumberBox n=>n.Header,
+            ToggleSwitch t=>t.Header??t.Tag,ComboBox c=>c.Header,NumberBox n=>n.Header,
             TextBox t=>t.PlaceholderText,TimePicker t=>t.Header,Button b=>b.Content,TextBlock t=>t.Text,_=>null
         };
         if(query!=""&&name is string s&&s==query)return element;
+        if(element is Grid grid&&grid.Children.OfType<ToggleSwitch>().FirstOrDefault(t=>t.Tag as string==query) is ToggleSwitch toggle)return toggle;
         if(element is Panel panel){
             foreach(var child in panel.Children.OfType<FrameworkElement>()){
                 var match=Locate(child,query);
@@ -202,7 +203,7 @@ internal sealed partial class Shell
                 }catch(Exception e){toggle.IsOn=!on;Notice(e.Message);}
                 finally{changing=false;toggle.IsEnabled=true;}
             };
-            body.Children.Add(Adaptive(toggle,Btn("Reset",()=>toggle.IsOn=false)));
+            body.Children.Add(Reset(toggle,()=>toggle.IsOn=false));
         }
         Setting("mini","Start in mini mode");
         Setting("hot","Show window with Ctrl+Alt+P");

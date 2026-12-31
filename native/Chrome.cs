@@ -43,6 +43,14 @@ internal sealed partial class Shell
     readonly Dictionary<string,double> counts=new();
     readonly Dictionary<string,(TextBlock label,int goal)> counters=new();
     TextBlock updateStatus=Text("",13);
+    Button checkUpdates;
+    void RefreshUpdateButton(){
+        if(checkUpdates==null)return;
+        int wait=data["checkWait"]?.GetValue<int>()??0;
+        bool checking=data["checking"]?.GetValue<bool>()??false;
+        checkUpdates.IsEnabled=!checking&&wait==0;
+        checkUpdates.Content=checking?"Checking…":wait>0?$"Check again in {wait}s":"Check for updates";
+    }
     readonly TextBlock miniText=Text("",15,true);
     readonly ProgressBar miniProgress=new(){Minimum=0,Maximum=100};
     readonly Grid compact=new(){Padding=new Thickness(16),Visibility=Visibility.Collapsed};
@@ -319,6 +327,7 @@ internal sealed partial class Shell
     }
     async void UpdateChrome(JsonNode old){
         updateStatus.Text=S("updateText");
+        RefreshUpdateButton();
         RefreshMini();
         int n=(int)miniProgress.Value;
         if(liveProgress!=null){

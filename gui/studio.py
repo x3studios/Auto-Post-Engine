@@ -8,6 +8,7 @@ from pathlib import Path
 from modules import maintenance as m, updater
 from modules.automation import quiet,choose_date
 from modules.paths import app_dir
+from modules.update_checks import reserve, remaining, AUTO_SECONDS
 from modules.channels import video_key
 from gui.shell import MEDIA
 
@@ -47,7 +48,7 @@ class Studio:
         self.undo=[]
         self.previousSizes={}
         self.next_scan=self.next_metrics=self.next_update=self.next_profiles=0
-        self.next_cleanup=self.next_storage=0
+        self.next_cleanup=self.next_storage=self.next_dependencies=0
         self.free=self.savings=self.forecast=0
         self.session=None
         self.last_queue=self.plan.get('queue',[])
@@ -96,6 +97,21 @@ class Studio:
 
     def submit(self,kind,fn,*args):
         if kind not in self.tasks:self.tasks[kind]=self.pool.submit(fn,*args)
+
+    def check_release(self, automatic=False):
+        if any(k in self.tasks for k in ('check','repair','rollback','install')):
+            if not automatic:self.notice='An update operation is already running.'
+            return
+        now=time.time()
+        wait=reserve(self.plan,now,automatic)
+        if wait:
+            if automatic:self.next_update=now+wait
+            else:self.notice=f'Check again in {wait} seconds.'
+            return
+        self.next_update=now+AUTO_SECONDS
+        self.offer={}
+        self.updateText='Checking for updates…'
+        self.submit('check',m.releases,self.options['channel'],'check')
 
     def fetch_update(self):
         def report(done,total):
@@ -221,10 +237,11 @@ class Studio:
         if now>=self.next_profiles:
             self.next_profiles=now+86400
             for f in w.channels:self.submit('profile:'+f['url'],m.profile,f['url'])
-        if now>=self.next_update and w.auto_update_toggle.isChecked():
-            self.next_update=now+86400
+        if now>=self.next_dependencies and w.auto_update_toggle.isChecked():
+            self.next_dependencies=now+AUTO_SECONDS
             self.submit('versions',m.dependencies)
-            self.submit('check',m.releases,self.options['channel'],'check')
+        if now>=self.next_update and w.auto_update_toggle.isChecked():
+            self.check_release(automatic=True)
         if now>=self.next_metrics and self.options['refresh'] and self.plan.get('links'):
             self.next_metrics=now+3600
             self.command('analytics',self.plan.get('links'))
@@ -238,6 +255,8 @@ class Studio:
             if done>.01 and elapsed>4:eta=f'About {int(elapsed*(1/done-1)/60)+1} min left'
         return dict(playlists=self.playlists,pins=self.pins,removed=self.removed,
             active=getattr(w,'active_source','') if w._busy else '',startup=w.startup.isChecked(),holds=w.db.holds(),options=self.options,offer=self.offer,updateText=self.updateText,versions=self.plan.get('versions',''),
+            checkWait=remaining(self.plan.get('lastReleaseCheck',0),time.time()),
+            checking='check' in self.tasks,
             first=not w.setup_complete,login=self.session,undo=bool(self.undo),hold=self.hold(),eta=eta,
             free=self.free,forecast=self.forecast,savings=self.savings,audience=self.plan.get('audience',{}),
             video=w._job_options(),browser=w.browser_combo.currentData(),edits=self.edits,activity=w.log_output.toPlainText()[-3000:])
@@ -344,7 +363,12 @@ class Studio:
             if self.session:getattr(w,self.session[0]).cancel()
         elif action in ('backup','diagnostics'):
             self.submit(action,m.archive,action=='diagnostics')
-        elif action in ('repair','rollback','check'):
+        elif action=='check':
+            self.check_release()
+        elif action in ('repair','rollback'):
+            if any(k in self.tasks for k in ('check','repair','rollback','install')):
+                self.notice='An update operation is already running.'
+                return True
             self.offer={}
             self.submit(action,m.releases,self.options['channel'],action)
             self.updateText='Checking releases…'

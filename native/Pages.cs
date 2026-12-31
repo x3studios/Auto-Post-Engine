@@ -245,14 +245,25 @@ internal sealed partial class Shell
             panel.Children.Add(tile);
         }
     }
+    FrameworkElement Reset(FrameworkElement control,Action restore){
+        var reset=WindowFrame.IconButton("\uE777","Reset to default",restore);
+        if(control is ToggleSwitch toggle){
+            var title=toggle.Header.ToString();
+            toggle.Header=null;toggle.Tag=title;
+            toggle.MinWidth=0;
+            toggle.OnContent=toggle.OffContent="";
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle,title);
+            var row=Split(Text(title),toggle,reset);
+            row.ColumnDefinitions[1].Width=row.ColumnDefinitions[2].Width=GridLength.Auto;
+            row.MinHeight=48;
+            return row;
+        }
+        control.MinHeight=56;reset.VerticalAlignment=VerticalAlignment.Bottom;
+        var line=Split(control,reset);line.ColumnDefinitions[1].Width=GridLength.Auto;return line;
+    }
     void Settings(StackPanel panel){
         panel.Spacing=4;
         sections.Clear();
-        FrameworkElement Reset(FrameworkElement control,Action restore){
-            var reset=WindowFrame.IconButton("\uE777","Reset to default",restore);
-            control.MinHeight=56;reset.VerticalAlignment=VerticalAlignment.Bottom;
-            var line=Split(control,reset);line.ColumnDefinitions[1].Width=GridLength.Auto;return line;
-        }
         var search=localSearch=new TextBox{MaxWidth=320,Margin=new Thickness(0,0,0,12),HorizontalAlignment=HorizontalAlignment.Left,VerticalContentAlignment=VerticalAlignment.Center,MinHeight=36,PlaceholderText="Find a setting",CornerRadius=new CornerRadius(4)};
         panel.SizeChanged+=(_,e)=>search.Width=Math.Min(320,e.NewSize.Width);
         panel.Children.Add(search);
@@ -273,7 +284,7 @@ internal sealed partial class Shell
         NumberBox Limit(string name,string key)=>new(){Header=name,Minimum=1,Maximum=100,Value=int.Parse(S(key)),SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Inline};
         var yt=Limit("YouTube","youtube");var tt=Limit("TikTok","tiktok");
         Section(panel,1,"\uE787","Daily limits, tray and updates",Column(Text("Maximum daily attempts per destination, including jobs held for review. Manual batches and channel rules are separate.",13),
-            Adaptive(Reset(yt,()=>yt.Value=3),Reset(tt,()=>tt.Value=3)),Adaptive(Reset(tray,()=>tray.IsOn=false),Reset(notify,()=>notify.IsOn=true)),Reset(updates,()=>updates.IsOn=true),Btn("Save preferences",()=>{
+            Adaptive(Reset(yt,()=>yt.Value=3),Reset(tt,()=>tt.Value=3)),Reset(tray,()=>tray.IsOn=false),Reset(notify,()=>notify.IsOn=true),Reset(updates,()=>updates.IsOn=true),Btn("Save preferences",()=>{
                 if(!double.IsFinite(yt.Value)||!double.IsFinite(tt.Value)){Notice("Enter a daily limit.");return;}
                 Send("settings","",new{youtube=(int)yt.Value,tiktok=(int)tt.Value,tray=tray.IsOn,notify=notify.IsOn,update=updates.IsOn});
             },true)));
@@ -289,7 +300,7 @@ internal sealed partial class Shell
             if(visibility.SelectedIndex>=0&&Value(visibility)!=S("visibility"))
                 Send("visibility",Value(visibility));
         };
-        Section(panel,2,"\uE714","YouTube visibility, startup and hashtags",Column(visibility,Text("Applies to new batches, scheduled posts and all channel rules. Existing schedules keep their visibility.",13),Adaptive(Reset(advanced,()=>advanced.IsOn=false),Reset(awake,()=>awake.IsOn=false)),Reset(startup,()=>startup.IsOn=false),Adaptive(Reset(original,()=>original.IsOn=true),Reset(tags,()=>tags.Value=0)),
+        Section(panel,2,"\uE714","YouTube visibility, startup and hashtags",Column(visibility,Text("Applies to new batches, scheduled posts and all channel rules. Existing schedules keep their visibility.",13),Reset(advanced,()=>advanced.IsOn=false),Reset(awake,()=>awake.IsOn=false),Reset(startup,()=>startup.IsOn=false),Reset(original,()=>original.IsOn=true),Reset(tags,()=>tags.Value=0),
             Row(Btn("Apply",()=>Send("options","",new{advanced=advanced.IsOn,awake=awake.IsOn,randomTags=Num(tags),originalTags=original.IsOn}),true),
             Btn("Edit hashtags.txt",()=>Send("hashtags")),Btn("Processing",Video))));
         Section(panel,3,"\uE7F8","Explorer, Windows Hello, mini mode and shortcuts",Integration());
@@ -306,9 +317,11 @@ internal sealed partial class Shell
         updateStatus.Text=S("updateText");
         var updateLine=Text(S("updateText"));
         updateStatus=updateLine;
+        checkUpdates=Btn("Check for updates",()=>Send("check"));
+        RefreshUpdateButton();
         var tools=Column(Text("Auto Post Engine   ·   0.4.8",17,true),
             new HyperlinkButton{Content="Fluency icons by Icons8",NavigateUri=new Uri("https://icons8.com/")},
-            Row(Btn("Account setup",Accounts),Btn("Check for updates",()=>Send("check")),Btn("What’s new",Changes)),updateLine);
+            Row(Btn("Account setup",Accounts),checkUpdates,Btn("What’s new",Changes)),updateLine);
         if(data["offer"].AsObject().Count>0)tools.Children.Add(Btn("Download and install",async ()=>{
             if(await Ask("Install release?",Text("The verified installer will run when idle. Back up before downgrading."),"Continue"))Send("install");
         },true));

@@ -56,7 +56,7 @@ Analytics is available in both modes. Filters compare videos published during th
 
 ## Maintenance and privacy
 
-Advanced mode provides backups, diagnostics, dependency version checks, repair and rollback. Store backups securely because settings, URLs and posting history are private. Automatic cleanup removes temporary download files older than seven days. Repair downloads and verifies the matching installer. Release checks use GitHub. Beta selection includes prereleases when available. Opt-in idle installation applies verified updates when no job is active. Back up before a rollback. Older builds may not recognise newer data.
+Advanced mode provides backups, diagnostics, dependency version checks, repair and rollback. Store backups securely because settings, URLs and posting history are private. Automatic cleanup removes temporary download files older than seven days. Repair downloads and verifies the matching installer. The Windows app checks GitHub automatically at most once per day when enabled. Manual checks have a 60-second cooldown after any check, including after restarting. Beta selection includes prereleases when available. Opt-in idle installation applies verified updates when no job is active. Back up before a rollback. Older builds may not recognise newer data.
 
 Use **Settings → Uninstall**, select any data you want removed and type `UNINSTALL`. The Windows Apps uninstaller also allows selective removal. Backups, exported reports and originals outside the app folder are separate.
 
