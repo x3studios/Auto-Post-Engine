@@ -169,7 +169,7 @@ internal sealed partial class Shell
         miniPct.Text=busy?S("percent"):"";
         miniEta.Text=busy&&!paused&&S("eta")!=""?S("eta"):Items("queue").Count+" in queue";
         miniProgress.Value=int.TryParse(S("percent").TrimEnd('%'),out int n)?Math.Clamp(n,0,100):0;
-        miniProgress.IsPaused=paused;
+        miniProgress.Opacity=paused ? .55 : 1;
         pauseMini.IsEnabled=busy;
         ((FontIcon)pauseMini.Content).Glyph=paused?"\uE768":"\uE769";
         ToolTipService.SetToolTip(pauseMini,paused?"Resume":"Pause");
