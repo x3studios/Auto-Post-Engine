@@ -23,13 +23,17 @@ def preview(source, output):
                                     socket_timeout=8, retries=0, playlistend=1)) as api:
             item = api.extract_info(source, download=False)
             url = item.get('thumbnail') or ''
-            return url if url.startswith('https://') else ''
+            return (url if url.startswith('https://') else '',int(item.get('duration') or 0),item.get('title') or '')
     if Path(source).is_file():
         subprocess.run([find_binary('ffmpeg'),'-loglevel','error','-nostdin','-y','-ss','0.1',
                         '-i',source,'-frames:v','1','-vf','scale=360:-1',str(output)],
                        timeout=15, check=True, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-        return output.as_uri() if output.exists() else ''
-    return ''
+        try:
+            seconds=int(float(subprocess.check_output([find_binary('ffprobe'),'-v','error','-show_entries',
+                'format=duration','-of','csv=p=0',source],timeout=8,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))))
+        except (ValueError,OSError,subprocess.SubprocessError):seconds=0
+        return output.as_uri() if output.exists() else '',seconds,Path(source).stem
+    return '',0,''
 
 
 from gui.studio import Studio
@@ -44,6 +48,7 @@ class Bridge(Studio):
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.futures = {}
         self.images = {}
+        self.details = {}
         self.notice = ''
         self.toast = ''
         self.restore = 0
@@ -218,7 +223,9 @@ class Bridge(Studio):
                     self.plan.set('refreshed',dt.datetime.now().strftime('%d %b %H:%M'))
                     self.notice='Metrics updated.'
             else:
-                self.images[key]=task.result() if not task.exception() else ''
+                image,seconds,title=task.result() if not task.exception() else ('',0,'')
+                self.images[key]=image
+                self.details[key]=dict(seconds=seconds,title=title)
                 if not self.images[key]: self.notice='No preview available for this video.'
         queue=[w.queue_list.item(i).text() for i in range(w.queue_list.count())]
         if self.last_queue!=queue:
@@ -230,7 +237,9 @@ class Bridge(Studio):
         history=w.db.get_all_history()
         metrics=self.plan.get('metrics',[])
         events=list(self.plan.db.execute('SELECT stamp,status,detail FROM events ORDER BY id DESC LIMIT 100'))
-        state=dict(queue=queue,images={s:self.images[s] for s in queue if s in self.images},
+        week=[str(dt.date.today()-dt.timedelta(days=n)) for n in range(6,-1,-1)]
+        state=dict(week={day:sum(r[2].startswith(day) and r[4]=='Posted' for r in history) for day in week},
+                   details={s:self.details[s] for s in queue if s in self.details},queue=queue,images={s:self.images[s] for s in queue if s in self.images},
                    busy=w._busy,paused=w.paused,status=w.status_text.text(),percent=w.live_pct.text(),
                    history=history[:200],events=events,posted=sum(r[4]=='Posted' for r in history),
                    failed=self.plan.db.execute("SELECT count(*) FROM events WHERE status='Failed'").fetchone()[0],

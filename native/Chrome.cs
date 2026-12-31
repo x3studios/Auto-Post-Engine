@@ -66,14 +66,14 @@ internal sealed partial class Shell
             if(find.FocusState==FocusState.Unfocused && !find.IsSuggestionListOpen &&
                searchButton.FocusState==FocusState.Unfocused)Search(false);
         });
-        string[] search=names.Concat(new[]{"Accounts","Help","What’s new","Mini mode"}).ToArray();
+
         find.TextChanged+=(_,e)=>{if(e.Reason==AutoSuggestionBoxTextChangeReason.UserInput)
-            find.ItemsSource=search.Where(x=>x.Contains(find.Text,StringComparison.OrdinalIgnoreCase)).ToArray();};
+            find.ItemsSource=Commands().Where(x=>x.Contains(find.Text,StringComparison.OrdinalIgnoreCase)).ToArray();};
         find.QuerySubmitted+=(_,e)=>{
             if(data==null)return;
             var query=e.ChosenSuggestion?.ToString()??e.QueryText;
             int idx=Array.FindIndex(names,x=>x.Equals(query,StringComparison.OrdinalIgnoreCase));
-            if(idx>=0)Go(idx);else if(query=="Accounts")Accounts();else if(query=="Mini mode")Mini();
+            if(RunCommand(query)){}else if(idx>=0)Go(idx);else if(query=="Accounts")Accounts();else if(query=="Mini mode")Mini();
             else if(query=="What’s new")Changes();else Help(query=="Help"?"":query);
             Search(false);
         };
@@ -114,7 +114,7 @@ internal sealed partial class Shell
         };
         BuildMini();
 
-        dismiss.Tick+=(_,_)=>{dismiss.Stop();info.IsOpen=false;};
+        dismiss.Tick+=(_,_)=>Dismiss();
         if(File.Exists(Path.Combine(Home,"accent.txt")))ApplyAccent(File.ReadAllText(Path.Combine(Home,"accent.txt")));
         Go(0);
         if(!smoke)Clipboard.ContentChanged+=ClipboardChanged;
@@ -133,9 +133,25 @@ internal sealed partial class Shell
         string name=open?"Close search":"Search";
         ToolTipService.SetToolTip(searchButton,name);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(searchButton,name);
-        if(open)find.Focus(FocusState.Programmatic);
+        if(open){
+            find.ItemsSource=Commands().ToArray();find.Focus(FocusState.Programmatic);
+            find.IsSuggestionListOpen=true;
+        }
     }
     void Go(int i){
+        int previous=Array.IndexOf(names,page);
+        if(data!=null&&previous!=i){
+            if(!replay){back.Push(previous);forward.Clear();}
+            if(i!=0)Save("last",names[i]);
+            if(!reduced){
+                var marker=indicators[i+1];
+                var c=ElementCompositionPreview.GetElementVisual(marker).Compositor;
+                var slide=c.CreateVector3KeyFrameAnimation();slide.Target="Translation";
+                slide.InsertKeyFrame(0,new Vector3(0,(previous-i)*44,0));
+                slide.InsertKeyFrame(1,Vector3.Zero,Ease(c));
+                slide.Duration=TimeSpan.FromMilliseconds(200);marker.StartAnimation(slide);
+            }
+        }
         page=names[i];
         for(int n=0;n<entries.Count;n++){
             bool selected=n==i+1;
@@ -150,6 +166,7 @@ internal sealed partial class Shell
     void SetRail(int width){
         if(width==goal)return;
         goal=width;
+        if(data!=null&&!mini)Save("narrow",width==Narrow?"true":"false");
         int generation=++railGeneration;
         int inset=Wide-width;
         void EndRail(){
@@ -187,7 +204,7 @@ internal sealed partial class Shell
             var c=ElementCompositionPreview.GetElementVisual(viewer).Compositor;
             var slide=c.CreateVector3KeyFrameAnimation();
             slide.Target="Translation";
-            slide.InsertKeyFrame(0,new Vector3(0,10,0));
+            slide.InsertKeyFrame(0,new Vector3(20*direction,direction==0?10:0,0));
             slide.InsertKeyFrame(1,Vector3.Zero,Ease(c));
             slide.Duration=TimeSpan.FromMilliseconds(210);
             viewer.StartAnimation(slide);
@@ -246,6 +263,7 @@ internal sealed partial class Shell
         miniProgress.Value=int.TryParse(S("percent").TrimEnd('%'),out int n)?Math.Clamp(n,0,100):0;
         miniProgress.Opacity=paused ? .55 : 1;
         pauseMini.IsEnabled=busy;
+        if(((FontIcon)pauseMini.Content).Glyph!=(paused?"\uE768":"\uE769"))Pop(pauseMini);
         ((FontIcon)pauseMini.Content).Glyph=paused?"\uE768":"\uE769";
         ToolTipService.SetToolTip(pauseMini,paused?"Resume":"Pause");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(pauseMini,paused?"Resume":"Pause");
@@ -267,6 +285,7 @@ internal sealed partial class Shell
         ToolTipService.SetToolTip(miniButton,label);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(miniButton,label);
         if(p!=null){p.IsAlwaysOnTop=mini;p.IsMaximizable=!mini;p.IsResizable=!mini;}
+        Reveal(mini?compact:workspace);
         if(mini){RefreshMini();chrome.Size(426,240);}
         else{AppWindow.Resize(savedSize);if(maximized)p?.Maximize();}
     }
@@ -307,7 +326,7 @@ internal sealed partial class Shell
         int n=(int)miniProgress.Value;
         if(liveProgress!=null){
             if(liveProgress.Value!=n)liveProgress.Value=n;
-            if(liveMessage.Text!=S("status"))liveMessage.Text=S("status");
+            liveMessage.Text=LiveText();
         }
         SetThreadExecutionState(Bool("busy")&&Option("awake")?0x80000001u:0x80000000u);
         TaskProgress(Bool("busy"),n);
@@ -318,8 +337,8 @@ internal sealed partial class Shell
             CheckConditions();
             if(data["free"].GetValue<double>()<Math.Max(2,data["forecast"].GetValue<double>()))Notice("Low storage. Free space before starting a batch.");
             var marker=Path.Combine(Home,"last-version.txt");
-            bool updated=!File.Exists(marker)||File.ReadAllText(marker)!="0.3.6";
-            try{File.WriteAllText(marker,"0.3.6");}catch(IOException){}
+            bool updated=!File.Exists(marker)||File.ReadAllText(marker)!="0.4.0";
+            try{File.WriteAllText(marker,"0.4.0");}catch(IOException){}
             if(!hidden){if(Bool("first"))Accounts();else if(updated)Changes();}
         }
         if(S("hold")=="")guardShown=false;

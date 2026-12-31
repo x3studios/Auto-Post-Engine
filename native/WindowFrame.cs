@@ -31,7 +31,7 @@ internal sealed class WindowFrame
         window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory,"app.ico"));
         Root.RequestedTheme=theme;
         if(Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
-            window.SystemBackdrop=new MicaBackdrop();
+            window.SystemBackdrop=new MicaBackdrop{Kind=Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt};
         else Root.Style=Style("WindowSurface");
         Root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         Root.RowDefinitions.Add(new RowDefinition());

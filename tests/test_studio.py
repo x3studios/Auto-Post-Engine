@@ -103,6 +103,39 @@ class StudioTests(unittest.TestCase):
         self.assertFalse(state['options']['advanced'])
         self.assertEqual(state['edits'][videos[1]]['tags'],'two')
         self.assertEqual(b.plan.get('queue'),videos)
+    def test_playlists_pins_and_restore(self):
+        b=self.bridge
+        first,second='https://youtu.be/abcdefghijk','https://youtu.be/bcdefghijkl'
+        b.command('add',first+' '+second)
+        b.command('order',sources=[second,first])
+        self.assertEqual(b.current_queue(),[second,first])
+        b.command('order',sources=[first,first])
+        self.assertEqual(b.current_queue(),[second,first])
+        b.command('pin',first)
+        self.assertEqual(b.current_queue(),[first,second])
+        b.command('playlist','Morning',sources=[])
+        b.command('delete',sources=[second])
+        b.command('loadList','Morning')
+        self.assertEqual(b.current_queue(),[first,second])
+        self.assertFalse(self.w._busy)
+        b.command('delete',sources=[first])
+        b.command('delete',sources=[second])
+        b.command('restore',first)
+        self.assertEqual(b.current_queue(),[first])
+        self.assertEqual(b.plan.get('removed'),[second])
+        b.command('forgetList','Morning')
+        self.assertEqual(b.plan.get('playlists'),{})
+
+    def test_video_settings_are_scoped(self):
+        b=self.bridge
+        src='https://youtu.be/abcdefghijk'
+        b.command('add',src)
+        b.command('custom',src,dur=90,platform='both',keep_full=True,quality=500)
+        b.command('bulk',sources=[src],title='My clip',description='',tags='#demo')
+        self.assertEqual(b.edits[src],dict(dur=90,keep_full=True,title='My clip',description='',tags='#demo'))
+        b.command('custom',src,reset=True)
+        self.assertEqual(b.edits[src],dict(title='My clip',description='',tags='#demo'))
+
 
     def test_watch_waits_until_stable(self):
         b=self.bridge

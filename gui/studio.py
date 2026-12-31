@@ -60,6 +60,9 @@ class Studio:
         self.w._update_queue_buttons()
         self.w.downloader.blocked=lambda:self.w.paused
         self.edits=self.plan.get('edits',{})
+        self.playlists=self.plan.get('playlists',{})
+        self.removed=self.plan.get('removed',[])
+        self.pins=self.plan.get('pins',[])
         self.batch_start=None
         self.network_paused=False
         self.sleep_held=False
@@ -227,7 +230,8 @@ class Studio:
             elapsed=time.monotonic()-self.batch_start
             done=(w.job_index+max(0,min(100,w.live_bar.value()))/100)/max(1,w.job_total)
             if done>.01 and elapsed>4:eta=f'About {int(elapsed*(1/done-1)/60)+1} min left'
-        return dict(startup=w.startup.isChecked(),holds=w.db.holds(),options=self.options,offer=self.offer,updateText=self.updateText,versions=self.plan.get('versions',''),
+        return dict(playlists=self.playlists,pins=self.pins,removed=self.removed,
+            active=getattr(w,'active_source','') if w._busy else '',startup=w.startup.isChecked(),holds=w.db.holds(),options=self.options,offer=self.offer,updateText=self.updateText,versions=self.plan.get('versions',''),
             first=not w.setup_complete,login=self.session,undo=bool(self.undo),hold=self.hold(),eta=eta,
             free=self.free,forecast=self.forecast,savings=self.savings,audience=self.plan.get('audience',{}),
             video=w._job_options(),browser=w.browser_combo.currentData(),edits=self.edits,activity=w.log_output.toPlainText()[-3000:])
@@ -235,6 +239,58 @@ class Studio:
     def extended(self,action,value,args):
         from gui.app import set_combo_value
         w=self.w
+        if action in ('playlist','forgetList','loadList','restore','pin','order','custom'):
+            if w._busy or w._lookup or self.session:
+                self.notice='Wait until the current task finishes.'
+                return True
+            videos=self.current_queue()
+            name=value.strip()[:64]
+            if action=='playlist' and name and videos:
+                selected=set(args.get('sources') or videos)
+                entries=[v for v in videos if v in selected]
+                if entries:
+                    self.playlists[name]=entries
+                    self.notice='Playlist saved.'
+            elif action=='forgetList':
+                self.playlists.pop(name,None)
+            elif action in ('loadList','restore'):
+                seen={video_key(v) for v in videos}
+                added=0
+                for src in self.playlists.get(name,[]) if action=='loadList' else [value]:
+                    if action=='restore' and src not in self.removed:continue
+                    if video_key(src) in seen:continue
+                    if not src.startswith(('http://','https://')) and not Path(src).is_file():continue
+                    seen.add(video_key(src))
+                    w.queue_list.addItem(src)
+                    added+=1
+                    if src in self.removed:self.removed.remove(src)
+                self.notice=f'Added {added}. Duplicates and missing files skipped.'
+            elif action=='custom' and value in videos:
+                edit=self.edits.setdefault(value,{})
+                for key,allowed in dict(dur=(30,45,60,90,120,180,240,300),quality=(18,23,28),
+                                        layout_mode=('fit','crop'),keep_full=(True,False),normalise=(True,False),crop=(True,False)).items():
+                    if args.get('reset'):edit.pop(key,None)
+                    elif args.get(key) in allowed:edit[key]=args[key]
+                self.plan.set('edits',self.edits)
+                self.notice='Video options updated.'
+            elif action in ('order','pin'):
+                order=args.get('sources',videos)
+                if sorted(order)!=sorted(videos):
+                    self.notice='Queue changed. Refresh the list before reordering.'
+                    return True
+                if action=='pin' and value in videos:
+                    if value in self.pins:self.pins.remove(value)
+                    else:self.pins.append(value)
+                # Preserve the Qt item and its explicit repeat permission.
+                order=sorted(order,key=lambda v:v not in self.pins)
+                for i,src in enumerate(order):
+                    if videos[i]!=src:
+                        at=videos.index(src,i)
+                        videos.insert(i,videos.pop(at))
+                        w.queue_list.insertItem(i,w.queue_list.takeItem(at))
+            for key in ('pins','playlists','removed'):self.plan.set(key,getattr(self,key))
+            w._update_queue_buttons()
+            return True
         if action=='startup':
             if w.startup.isEnabled():w.startup.setChecked(args['enable'])
             return True
@@ -301,7 +357,7 @@ class Studio:
                 self.notice='Video preferences saved.'
             elif action=='bulk':
                 for src in args['sources']:
-                    self.edits[src]={k:args[k] for k in ('title','description','tags')}
+                    if src in self.current_queue():self.edits.setdefault(src,{}).update({k:args[k] for k in ('title','description','tags')})
                 self.plan.set('edits',self.edits)
                 self.notice='Post details saved.'
             elif action=='drop':
@@ -310,11 +366,15 @@ class Studio:
                     if path.is_file() and path.suffix.lower() in MEDIA and src not in self.current_queue():w.queue_list.addItem(src)
             elif action=='delete':
                 self.undo=[(i,s) for i,s in enumerate(self.current_queue()) if s in args['sources']]
+                self.removed=list(dict.fromkeys([src for _,src in self.undo]+self.removed))[:40]
+                self.plan.set('removed',self.removed)
                 for i,_ in reversed(self.undo):w.queue_list.takeItem(i)
                 self.notice=f'{len(self.undo)} removed from queue.'
             elif action=='undo':
                 for i,s in self.undo:
                     if s not in self.current_queue():w.queue_list.insertItem(i,s)
+                self.removed=[v for v in self.removed if v not in self.current_queue()]
+                self.plan.set('removed',self.removed)
                 self.undo=[]
                 self.notice='Restored to queue.'
             elif action=='cleanup':

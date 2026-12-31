@@ -34,6 +34,10 @@ jobs:
           python -c "from PIL import Image; Image.open('icon.png').convert('RGBA').save('installer/icon.ico', sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])"
           dotnet publish native/Desktop.csproj -c Release -r win-x64 --self-contained true -o dist/native
           if ($LASTEXITCODE -ne 0) { throw "WinUI build failed" }
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $bat = Join-Path $vs "VC\Auxiliary\Build\vcvars64.bat"
+          cmd.exe /c "call `"$bat`" && cl /std:c++17 /EHsc /O2 /MT /LD native\DesktopExtras.cpp /link /OUT:dist\native\DesktopExtras.dll"
+          if ($LASTEXITCODE -ne 0) { throw "Shell extensions failed" }
           pyinstaller --noconfirm --clean --windowed --name AutoPostEngine --icon installer/icon.ico --add-data "VERSION;." --collect-all yt_dlp --collect-all selenium main.py
           if ($LASTEXITCODE -ne 0) { throw "Packaging failed" }
           Rename-Item dist/AutoPostEngine/AutoPostEngine.exe Engine.exe

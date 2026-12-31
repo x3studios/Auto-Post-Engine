@@ -35,8 +35,8 @@ public partial class App : Application
             return;
         }
         singleton=new Mutex(true,@"Local\x3studios.AutoPostEngine",out bool first);
-        if (!first) { File.WriteAllText(Shell.Wake,""); Exit(); return; }
-        try{ window=new Shell(); }
+        if (!first) { Shell.Forward(); Exit(); return; }
+        try{ Shell.SetIdentity(); window=new Shell(); }
         catch(Exception error){
             if(Environment.GetCommandLineArgs().Contains("--smoke-test"))
                 File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"native-error.txt"),error.ToString());
@@ -79,11 +79,18 @@ internal sealed partial class Shell : Window
         foreach(var size in new[]{GridLength.Auto,new GridLength(1,GridUnitType.Star),GridLength.Auto})
             body.RowDefinitions.Add(new RowDefinition{Height=size});
         body.Children.Add(info);
-        Grid.SetRow(host,1); body.Children.Add(host);
+        var section=new Grid{RowSpacing=12};
+        section.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});section.RowDefinitions.Add(new RowDefinition());
+        section.Children.Add(heading);Grid.SetRow(host,1);section.Children.Add(host);
+        Grid.SetRow(section,1); body.Children.Add(section);
         Grid.SetRow(status,2); body.Children.Add(status);
         BuildChrome(body);
         Skeleton();
+        StartDesktop();
+    }
+    void StartEngine(){
         AppWindow.Closing+=(_,e)=>{
+            RememberWindow();
             if(quitting) return;
             e.Cancel=true;
             if(data!=null && Bool("hasTray") && Bool("tray")){
@@ -101,7 +108,7 @@ internal sealed partial class Shell : Window
         };
         if(!smoke){
             try{
-                AppNotificationManager.Default.NotificationInvoked+=(_,_)=>DispatcherQueue.TryEnqueue(()=>ShowHome());
+                AppNotificationManager.Default.NotificationInvoked+=(_,e)=>DispatcherQueue.TryEnqueue(()=>Launch(new[]{"--page",e.Arguments.TryGetValue("page",out var dest)?dest:"Dashboard"}));
                 AppNotificationManager.Default.Register();
                 registered=true;
             }catch(Exception){registered=false;}
@@ -145,6 +152,7 @@ internal sealed partial class Shell : Window
     }
     void Notice(string value){
         ToastActions(value);
+        Reveal(info);
         info.Message=value;
         info.IsOpen=value.Length>0;
     }
@@ -172,6 +180,7 @@ internal sealed partial class Shell : Window
                 heartbeat=DateTime.UtcNow;
                 if(data!=null && !smoke) CheckConditions();
             }
+            if(data!=null&&!smoke)Inbox();
             if(File.Exists(Wake)){File.Delete(Wake);ShowHome();}
             string file=Path.Combine(root,"state.json");
             if(!File.Exists(file)){
@@ -190,7 +199,14 @@ internal sealed partial class Shell : Window
             last=raw;
             var old=data;
             data=JsonNode.Parse(raw);
-            if(!smoke) UpdateChrome(old);
+            if(!smoke){
+                if(old==null){
+                    var args=Environment.GetCommandLineArgs().Skip(1).ToArray();
+                    if(args.Length==2)Launch(args);
+                    else if(!hidden&&On("mini")&&!Bool("first"))Mini();
+                }
+                DesktopState();UpdateChrome(old);
+            }
             if(old==null && hidden && Bool("hasTray")) AppWindow.Hide();
             if(wake!=data["restore"].GetValue<int>()){wake=data["restore"].GetValue<int>();ShowHome();}
             if(lastNotice!=S("notice")){lastNotice=S("notice");Notice(lastNotice);}
@@ -200,7 +216,7 @@ internal sealed partial class Shell : Window
                 string text=toast.Split('|',2)[1];
                 try{
                     if(!registered)throw new InvalidOperationException();
-                    AppNotificationManager.Default.Show(new AppNotificationBuilder().AddText("Auto Post Engine").AddText(text).BuildNotification());
+                    AppNotificationManager.Default.Show(new AppNotificationBuilder().AddText("Auto Post Engine").AddText(text).AddButton(new AppNotificationButton("Open history").AddArgument("page","History")).BuildNotification());
                 }catch(Exception){Notice(text);}
             }
             if(smoke){
@@ -233,14 +249,14 @@ internal sealed partial class Shell : Window
                     throw new Exception("Mini mode lost its title bar");
                 Mini();nav.UpdateLayout();
                 if(nav.Children[0].Visibility!=Visibility.Visible)throw new Exception("Full workspace did not return");
-                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.3.6");
+                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.4.0");
                 Quit();clock.Start();return;
             }
             string keys=page switch{
-                "Queue"=>"queue images busy paused target visibility profile edits",
+                "Queue"=>"queue images details busy paused target visibility profile edits pins playlists removed",
                 "Calendar"=>"jobs profile", "Settings"=>"tray notify update youtube tiktok options offer versions",
                 "Analytics"=>"metrics refreshed events posted failed audience","History"=>"events history holds",
-                "Channels"=>"feeds pending",_=>"jobs feeds accounts history events holds queue busy paused posted failed"};
+                "Channels"=>"feeds pending",_=>"jobs feeds accounts history events holds queue busy paused posted failed images active profile"};
             if(old==null || keys.Split(' ').Any(k=>!JsonNode.DeepEquals(old[k],data[k])))Render(old==null);
         }catch(IOException){}
     }
@@ -255,10 +271,13 @@ internal sealed partial class Shell : Window
         panel.Loaded+=(_,_)=>story.Begin();
         panel.Unloaded+=(_,_)=>story.Stop();
     }
+    readonly TextBlock heading=Text("",27,true);
     void Render(bool animate){
         liveProgress=null;liveMessage=null;
         counters.Clear();
-        var panel=Column(Text(page,28,true));
+        localSearch=null;
+        var panel=Column();
+        heading.Text=page;
         panel.MaxWidth=1100;
         panel.HorizontalAlignment=HorizontalAlignment.Stretch;
         panel.Spacing=10;
@@ -277,6 +296,10 @@ internal sealed partial class Shell : Window
         double offset=!animate && host.Children.FirstOrDefault() is ScrollViewer prev?prev.VerticalOffset:0;
         host.Children.Clear();host.Children.Add(scroll);
         Animate(scroll,animate);
+        if(animate&&!reduced){
+            int delay=0;
+            foreach(var card in panel.Children.Take(5)){Reveal(card,delay);delay+=24;}
+        }
         if(offset>0)scroll.Loaded+=(_,_)=>scroll.ChangeView(null,offset,null,true);
     }
 }

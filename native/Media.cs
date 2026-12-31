@@ -23,10 +23,13 @@ internal sealed partial class Shell
         var files=await picker.PickMultipleFilesAsync();
         if(files.Count>0)Send("drop","",new{sources=files.Select(f=>f.Path).ToArray()});
     }
-    async void Play(string src){
+    async void Play(string src,FrameworkElement thumbnail=null){
+        if(thumbnail!=null&&!reduced)
+            Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView().PrepareToAnimate("preview",thumbnail);
         using var player=new MediaPlayer();
         var view=new MediaPlayerElement{Height=270,AreTransportControlsEnabled=true};
         view.SetMediaPlayer(player);
+        if(thumbnail!=null&&!reduced)view.Loaded+=(_,_)=>Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService.GetForCurrentView().GetAnimation("preview")?.TryStart(view);
         try{
             player.Source=MediaSource.CreateFromUri(new Uri(src));
             player.Play();
@@ -73,42 +76,135 @@ internal sealed partial class Shell
             Send("bulk","",Details());File.Delete(path);
         }
     }
+    string filterText="",sortBy="Queue order",kind="All";
+    string VideoName(string src){
+        string title=data["details"]?[src]?["title"]?.ToString();
+        if(string.IsNullOrWhiteSpace(title))title=src;
+        return (data["edits"]?[src]?["title"]?.ToString()??"{title}").Replace("{title}",title);
+    }
+    int DurationOf(string src)=>data["details"]?[src]?["seconds"]?.GetValue<int>()??0;
+    Grid Preview(string src,int width=132){
+        var box=new Grid{Width=width,Height=width*9/16,CornerRadius=new CornerRadius(7)};
+        box.Children.Add(new FontIcon{Glyph="\uE714"});
+        if(Uri.TryCreate(data["images"]?[src]?.ToString(),UriKind.Absolute,out var uri))
+            box.Children.Add(new Image{Source=new BitmapImage(uri){DecodePixelWidth=360},Stretch=Stretch.UniformToFill});
+        int seconds=DurationOf(src);
+        if(seconds>0){
+            var time=Text(TimeSpan.FromSeconds(seconds).ToString(seconds<3600?@"m\:ss":@"h\:mm\:ss"),12,true);
+            time.Foreground=new SolidColorBrush(Microsoft.UI.Colors.White);
+            box.Children.Add(new Border{Child=time,CornerRadius=new CornerRadius(4),Background=new SolidColorBrush(Microsoft.UI.Colors.Black),
+                Padding=new Thickness(5,1,5,1),HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(4)});
+        }
+        if(!src.StartsWith("http",StringComparison.OrdinalIgnoreCase))Hover(box,src);
+        return box;
+    }
+    async void Custom(string src){
+        string Read(string key)=>(data["edits"][src]?[key]??data["video"][key]).ToString();
+        var dur=Pick("Seconds per part",Read("dur"),"30","45","60","90","120","180","240","300");
+        var quality=Pick("Quality · lower is better",Read("quality"),"18","23","28");
+        var layout=Pick("Layout",Read("layout_mode"),"Fit","Crop");
+        var crop=Toggle("Vertical fit",bool.Parse(Read("crop")));
+        var full=Toggle("Keep whole",bool.Parse(Read("keep_full")));
+        var normal=Toggle("Normalise audio",bool.Parse(Read("normalise")));
+        var reset=Toggle("Use batch defaults instead",false);
+        if(await Ask("Processing options",Column(Text(Short(VideoName(src))),Split(dur,quality),layout,Split(crop,full),normal,reset)))
+            Send("custom",src,new{reset=reset.IsOn,dur=int.Parse(Value(dur)),quality=int.Parse(Value(quality)),layout_mode=Value(layout),crop=crop.IsOn,keep_full=full.IsOn,normalise=normal.IsOn});
+    }
+    async void SaveList(){
+        var input=Input("Playlist name");
+        var sources=selection.ToArray();
+        if(!await Ask("Save playlist",Column(input,Text(sources.Length>0?"Only selected videos will be saved.":"Save the entire queue in order."))))return;
+        var name=input.Text.Trim();if(name.Length<1||name.Length>64){Notice("Enter a name up to 64 characters long.");return;}
+        if(data["playlists"][name]!=null&&!await Ask("Replace playlist?",Text(name),"Replace"))return;
+        Send("playlist",name,new{sources});
+    }
+    void RevealFile(string src){
+        if(!File.Exists(src)){Notice("This file is no longer available.");return;}
+        System.Diagnostics.Process.Start("explorer.exe","/select,\""+Path.GetFullPath(src)+"\"");
+    }
     void MediaList(StackPanel panel){
         var videos=Items("queue").Select(x=>x.ToString()).ToArray();
-        if(videos.Length==0){panel.Children.Add(Empty("\uE714","Your queue is ready","Add a video link or choose a file to begin."));return;}
         selection.IntersectWith(videos);
+        var lists=Column();
+        foreach(var pair in data["playlists"].AsObject()){
+            string name=pair.Key;
+            lists.Children.Add(Adaptive(Text($"{name}   ·   {pair.Value.AsArray().Count}"),Row(Btn("Add to queue",()=>Send("loadList",name)),
+                Btn("Delete",async()=>{if(await Ask("Delete playlist?",Text(name),"Delete"))Send("forgetList",name);}))));
+        }
+        if(videos.Length>0)lists.Children.Add(Btn("Save as playlist",SaveList));
+        if(lists.Children.Count>0)panel.Children.Add(Fold("Playlists","\uE8FD",lists));
+        var bin=Column();
+        foreach(var v in Items("removed").Select(x=>x.ToString()).Except(videos))
+            bin.Children.Add(Adaptive(Text(Short(v)),Btn("Restore",()=>Send("restore",v))));
+        if(bin.Children.Count>0)panel.Children.Add(Fold("Recently removed","\uE74D",bin));
+        if(videos.Length==0){panel.Children.Add(Empty("\uE714","Your queue is ready","Add a video link or choose a file to begin."));return;}
+        var filter=localSearch=new TextBox{PlaceholderText="Filter videos",Text=filterText,VerticalAlignment=VerticalAlignment.Bottom};
+        var order=Pick("Sort view",sortBy,"Queue order","Title","Duration");
+        var source=Pick("Source",kind,"All","Links","Files","Pinned");
+        panel.Children.Add(Adaptive(filter,source,order));
         var list=new ListView{SelectionMode=ListViewSelectionMode.Extended,IsMultiSelectCheckBoxEnabled=true,MaxHeight=520};
         var counter=Text("",13);
-        foreach(string src in videos){
-            string image=data["images"][src]?.ToString();
-            var preview=new Grid{Height=78,Width=132};
-            preview.Children.Add(new FontIcon{Glyph="\uE714"});
-            if(Uri.TryCreate(image,UriKind.Absolute,out var uri))
-                preview.Children.Add(new Image{Source=new BitmapImage(uri){DecodePixelWidth=320},Stretch=Stretch.Uniform});
-            bool local=!src.StartsWith("http",StringComparison.OrdinalIgnoreCase);
-            if(local)Hover(preview,src);
-            var buttons=Row(Btn(local?"Play":"Thumbnail",()=>{if(local)Play(src);else Send("preview",src);}),
-                Btn("Schedule",()=>{calendarSource=src;Go(3);}),Btn("Edit",()=>Bulk(new[]{src})));
-            var line=Split(preview,Column(Text(Short(src)),buttons));
-            line.ColumnDefinitions[0].Width=GridLength.Auto;
-            var item=new ListViewItem{Content=line,Tag=src,HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new Thickness(6,10,6,10)};
-            var menu=new MenuFlyout();
-            foreach(var pair in new[]{("Copy source","copy"),("Move to top","top"),("Remove","delete")}){
-                var option=new MenuFlyoutItem{Text=pair.Item1};
-                option.Click+=(_,_)=>{if(pair.Item2=="copy")Copy(src);else if(pair.Item2=="delete")Send("delete","",new{sources=new[]{src}});else Send("top",src);};
-                menu.Items.Add(option);
-            }
-            item.ContextFlyout=menu;list.Items.Add(item);
-            if(selection.Contains(src))list.SelectedItems.Add(item);
-        }
+        var bar=Tile(Row(counter,Btn("Edit",()=>Bulk(selection.ToArray())),
+            Btn("Remove",()=>Send("delete","",new{sources=selection.ToArray()})),Btn("Clear",()=>list.SelectedItems.Clear())));
+        bar.HorizontalAlignment=HorizontalAlignment.Center;bar.VerticalAlignment=VerticalAlignment.Bottom;
+        var pins=Items("pins").Select(x=>x.ToString()).ToHashSet();
+        bool building=false;
         void Sync(){
+            if(building)return;
             selection.Clear();
             foreach(ListViewItem item in list.SelectedItems)selection.Add((string)item.Tag);
             counter.Text=selection.Count+" selected";
+            bar.Visibility=selection.Count>0?Visibility.Visible:Visibility.Collapsed;
+            list.Padding=new Thickness(0,0,0,selection.Count>0?74:0);
         }
-        list.SelectionChanged+=(_,_)=>Sync();Sync();
-        panel.Children.Add(Row(Btn("Select all",()=>list.SelectAll()),Btn("Edit selected",()=>Bulk(selection.ToArray())),
-            Btn("Remove selected",()=>{if(selection.Count>0) Send("delete","",new{sources=selection.ToArray()});}),counter));
-        panel.Children.Add(list);
+        list.SelectionChanged+=(_,_)=>Sync();
+        list.DragItemsCompleted+=(_,_)=>{
+            if(list.CanReorderItems)Send("order","",new{sources=list.Items.Cast<ListViewItem>().Select(x=>(string)x.Tag).ToArray()});
+        };
+        void Populate(){
+            building=true;list.Items.Clear();
+            list.AllowDrop=list.CanDragItems=list.CanReorderItems=!Bool("busy")&&sortBy=="Queue order"&&kind=="All"&&filterText=="";
+            var matches=videos.Where(src=>(src+" "+VideoName(src)).Contains(filterText,StringComparison.OrdinalIgnoreCase)&&
+                (kind=="All"||kind=="Pinned"&&pins.Contains(src)||kind=="Links"&&src.StartsWith("http")||kind=="Files"&&!src.StartsWith("http")));
+            if(sortBy=="Title")matches=matches.OrderBy(VideoName);
+            if(sortBy=="Duration")matches=matches.OrderByDescending(DurationOf);
+            foreach(string src in matches){
+                var preview=Preview(src);
+                bool local=!src.StartsWith("http",StringComparison.OrdinalIgnoreCase);
+                void Open(){
+                    if(local)Play(src,preview);else Send("preview",src);
+                }
+                var buttons=Row(Btn(local?"Play":"Thumbnail",Open),Btn("Schedule",()=>{calendarSource=src;Go(3);}),Btn("Edit",()=>Bulk(new[]{src})));
+                var fields=Column(Text((pins.Contains(src)?"Pinned   ·   ":"")+Short(VideoName(src)),14,true),buttons);
+                var edit=Fold("Post details","\uE70F",new Grid());
+                edit.Expanding+=(_,_)=>{
+                    if(edit.Content is StackPanel)return;
+                    var saved=data["edits"][src];
+                    var title=Input("Title",saved?["title"]?.ToString()??"{title}");
+                    var desc=Input("Description",saved?["description"]?.ToString()??"");
+                    edit.Content=Column(title,desc,Btn("Save",()=>Send("bulk","",new{sources=new[]{src},title=title.Text,description=desc.Text,tags=saved?["tags"]?.ToString()??""})));
+                };
+                fields.Children.Add(edit);
+                var line=Split(preview,fields);line.ColumnDefinitions[0].Width=GridLength.Auto;
+                var item=new ListViewItem{Content=line,Tag=src,HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new Thickness(6,10,6,10)};
+                var menu=new MenuFlyout();
+                void Add(string text,Action action){var option=new MenuFlyoutItem{Text=text};option.Click+=(_,_)=>action();menu.Items.Add(option);}
+                Add(pins.Contains(src)?"Unpin":"Pin to top",()=>Send("pin",src));
+                Add("Move to top",()=>Send("order","",new{sources=new[]{src}.Concat(videos.Where(x=>x!=src)).ToArray()}));
+                Add("Processing options",()=>Custom(src));
+                Add("Copy source",()=>Copy(src));Add("Share…",()=>Share(src));
+                if(local)Add("Show in Explorer",()=>RevealFile(src));
+                Add("Remove",()=>Send("delete","",new{sources=new[]{src}}));
+                item.ContextFlyout=menu;list.Items.Add(item);
+                if(selection.Contains(src))list.SelectedItems.Add(item);
+            }
+            building=false;Sync();
+        }
+        filter.TextChanged+=(_,_)=>{filterText=filter.Text;Populate();};
+        order.SelectionChanged+=(_,_)=>{sortBy=order.SelectedItem.ToString();Populate();};
+        source.SelectionChanged+=(_,_)=>{kind=source.SelectedItem.ToString();Populate();};
+        Populate();
+        panel.Children.Add(Row(Btn("Select all",()=>list.SelectAll()),Text("Drag in queue order to change the batch.",13)));
+        var surface=new Grid();surface.Children.Add(list);surface.Children.Add(bar);panel.Children.Add(surface);
     }
 }

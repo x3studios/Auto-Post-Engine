@@ -2253,6 +2253,7 @@ class MainWindow(Desktop, QMainWindow):
                         self._log("Sign-in expired. Check "+target+" before resuming.","error")
                         return
             for i, url in enumerate(queue):
+                self.active_source=url
                 config=dict(defaults,**defaults.get("edits",{}).get(url,{}))
                 self.job_index=i
                 self.job_total=len(queue)
@@ -2446,7 +2447,7 @@ class MainWindow(Desktop, QMainWindow):
                     db_platform = ""
 
                 if failed == 0:
-                    if not self.db.add_entry(url, video_title, config["profile"], status=status, platform=db_platform, fingerprint=fingerprint):
+                    if not self.db.add_entry(url, video_title, config["profile"], status=status, file_path=str(parts[0]) if parts and not (targets and config["autodel"]) else "", platform=db_platform, fingerprint=fingerprint):
                         failed_jobs += 1
                         self._log(f"Job {i+1}: {status}, but history could not be saved.", "error")
                         continue
