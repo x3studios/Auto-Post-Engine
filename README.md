@@ -18,6 +18,16 @@ Download [Setup.exe](../../releases/latest/download/Setup.exe) for x64 Windows 1
 
 Only Setup.exe, source.zip and SHA256SUMS.txt are uploaded for this version. GitHub also generates two source archives. For a checksum comparison, run `Get-FileHash .\Setup.exe` in PowerShell and compare with the Setup.exe entry in SHA256SUMS.txt.
 
+## Using the Windows workspace
+
+Choose **Customise** on Dashboard to arrange the cards. Use **Ctrl+K** to find commands or settings, **Ctrl+F** for contextual search and **Alt+Left** or **Alt+Right** for page history. Recent videos can open the first retained output. A missing output offers a source copy instead.
+
+Use **Queue order** with all filters cleared to reorder jobs by dragging. Pinned jobs come first. Right-click an item to change processing for that video. Save the selection or the whole queue as a playlist. Loading a playlist adds available videos to the manual queue and skips duplicates. Queue time estimates use the mean of the last twelve successful batches, weighted equally by batch.
+
+Under **Settings → Windows integration**, enable the features you want. Windows Hello verifies access when the desktop window launches. It does not encrypt files or protect a window left open. The Ctrl+Alt+P shortcut requires the desktop process to be running. Explorer commands may be under **Show more options**. The efficiency switch applies to the hidden, idle desktop process. A detached tray worker can continue running schedules.
+
+**Advanced mode** exposes performance measurements and portable presets. A preset transfers the parallel download count, download retry count, bandwidth limit and number of random hashtags. It excludes accounts, posting permissions, file paths and schedules.
+
 ## Get started
 
 1. In **Accounts**, choose a browser and slot. Sign in on each website and wait for verification. Reopen Accounts whenever needed. The browser profile keeps the session. The app does not ask for your password.
@@ -59,7 +69,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-The Python command starts the legacy development UI. The Windows release uses native WinUI 3 for the main app and its dialogs. The worker still uses Qt internally. To build the native desktop, follow the Windows release workflow with the .NET 8 SDK, Windows SDK and Inno Setup. The workflow bundles the engine, Windows App SDK and .NET runtime.
+The Python command starts the legacy development UI. The Windows release uses native WinUI 3 for the main app and its dialogs. The worker still uses Qt internally. To build the native desktop, follow the Windows release workflow with the .NET 8 SDK, Windows SDK, Visual Studio C++ x64 build tools and Inno Setup. The workflow bundles the engine, Windows App SDK and .NET runtime.
 
 FFmpeg must be in `bin\` or in `PATH` for development runs.
 The Windows release workflow runs tests, builds the offline installer, then publishes them with matching source and checksums. It runs when release notes change on main or by manual dispatch.

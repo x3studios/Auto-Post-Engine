@@ -200,7 +200,7 @@ internal sealed partial class Shell
     }
 
     void Animate(ScrollViewer viewer,bool enabled){
-        if(enabled && !reduced){
+        if(enabled && !reduced && AppWindow.IsVisible){
             var c=ElementCompositionPreview.GetElementVisual(viewer).Compositor;
             var slide=c.CreateVector3KeyFrameAnimation();
             slide.Target="Translation";
@@ -216,7 +216,7 @@ internal sealed partial class Shell
             viewer.StartAnimation(fade);
         }
         StopCounting();
-        if(counters.Count==0)return;
+        if(counters.Count==0||!AppWindow.IsVisible||mini)return;
         starts.Clear();
         foreach(var key in counters.Keys)starts[key]=counts.GetValueOrDefault(key);
         counterTime.Restart();
@@ -308,8 +308,10 @@ internal sealed partial class Shell
             text.Contains("saved")||text.Contains("verified")||text.Contains("Restored")?InfoBarSeverity.Success:InfoBarSeverity.Informational;
         info.ActionButton=text.Contains("removed from queue")?Btn("Undo",()=>Send("undo")):
             Btn("Copy details",()=>Copy(text));
-        if(info.Severity==InfoBarSeverity.Success && !reduced)
-            info.Transitions=new Microsoft.UI.Xaml.Media.Animation.TransitionCollection{new Microsoft.UI.Xaml.Media.Animation.EntranceThemeTransition()};
+        if(info.Severity==InfoBarSeverity.Success && !reduced){
+            info.IconSource=new FontIconSource{Glyph="\uE73E"};
+            DispatcherQueue.TryEnqueue(()=>Pop(info));
+        }else info.IconSource=null;
     }
     void CheckConditions(){
         try{

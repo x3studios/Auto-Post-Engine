@@ -23,12 +23,15 @@ for binary, label in (("ffmpeg", "FFmpeg video encoder"), ("ffprobe", "FFprobe m
     items.append(dict(Label=label, Output=binary+".exe", Size=path.stat().st_size, Digest=digest))
 
 desktop = root / "native"
+installed = sum(f.stat().st_size for directory in (desktop,root/"AutoPostEngine")
+                for f in directory.rglob("*") if f.is_file())
 archive = root / "runtime.zip"
 with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as pack:
     for file in sorted(desktop.rglob("*")):
         if file.is_file():
             pack.write(file, file.relative_to(desktop))
     pack.writestr("bundle.json", json.dumps(items))
+    pack.writestr("required.txt", str(installed))
 with archive.open("rb") as src:
     digest = hashlib.file_digest(src,"sha256").hexdigest()
 code = Path("installer/Online.cs").read_text(encoding="utf-8")

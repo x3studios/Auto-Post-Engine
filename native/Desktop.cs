@@ -71,11 +71,16 @@ internal sealed partial class Shell
                 nav.Visibility=chrome.Commands.Visibility=Visibility.Visible;
             }
             if(On("narrow"))SetRail(Narrow);
-            desktopCallback=code=>DispatcherQueue.TryEnqueue(()=>{
-                if(code==0)ShowHome();
-                else if(data!=null&&Bool("busy"))Send(code==1?"pause":"stop");
-            });
-            ConnectDesktop(Handle,desktopCallback);
+        }
+        desktopCallback=code=>DispatcherQueue.TryEnqueue(()=>{
+            if(code==0)ShowHome();
+            else if(data!=null&&Bool("busy"))Send(code==1?"pause":"stop");
+        });
+        ConnectDesktop(Handle,desktopCallback);
+        if(smoke){
+            TaskButtons(Handle,1);TaskButtons(Handle,2);TaskButtons(Handle,0);
+            Hotkey(Handle,false);Efficiency(false);
+        }else{
             if(On("hot")&&!Hotkey(Handle,true))Notice("Ctrl+Alt+P is already in use.");
             _=Task.Run(()=>JumpTasks());
         }

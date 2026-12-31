@@ -201,6 +201,19 @@ class Desktop:
                 for f in active) or "No upcoming checks.")
         if hasattr(self,"tray") and self.tray:
             self.tray.setToolTip("Auto Post Engine · "+self.live_title.text())
+            state="paused" if self.paused else "busy" if self._busy else "idle"
+            if getattr(self,"_tray_state",None)!=state:
+                from PySide6.QtGui import QIcon, QPainter, QColor
+                self._tray_state=state
+                pixmap=self.windowIcon().pixmap(32,32)
+                if not pixmap.isNull():
+                    painter=QPainter(pixmap)
+                    painter.setRenderHint(QPainter.Antialiasing)
+                    painter.setBrush(QColor(dict(idle="#27B36D",busy="#419DFF",paused="#F2A93B")[state]))
+                    painter.setPen(QColor("#222222"))
+                    painter.drawEllipse(17,17,14,14)
+                    painter.end()
+                    self.tray.setIcon(QIcon(pixmap))
 
     def _schedule_page(self):
         from gui.app import make_card

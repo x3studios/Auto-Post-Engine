@@ -81,7 +81,7 @@ internal sealed partial class Shell : Window
         body.Children.Add(info);
         var section=new Grid{RowSpacing=12};
         section.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});section.RowDefinitions.Add(new RowDefinition());
-        section.Children.Add(heading);Grid.SetRow(host,1);section.Children.Add(host);
+        var path=Row(heading,crumb);section.Children.Add(path);Grid.SetRow(host,1);section.Children.Add(host);
         Grid.SetRow(section,1); body.Children.Add(section);
         Grid.SetRow(status,2); body.Children.Add(status);
         BuildChrome(body);
@@ -93,6 +93,9 @@ internal sealed partial class Shell : Window
             RememberWindow();
             if(quitting) return;
             e.Cancel=true;
+            if(data!=null&&Bool("hasTray")&&Bool("tray")&&On("hot")&&!On("hello")){
+                AppWindow.Hide();DesktopState();return;
+            }
             if(data!=null && Bool("hasTray") && Bool("tray")){
                 quitting=true;detached=true;e.Cancel=false;
             }
@@ -137,7 +140,11 @@ internal sealed partial class Shell : Window
         Activate();
     }
 
-    void ShowHome(){AppWindow.Show();Activate();Go(0);}
+    void ShowHome(){
+        AppWindow.Show();
+        if(AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter p&&p.State==Microsoft.UI.Windowing.OverlappedPresenterState.Minimized)p.Restore();
+        Activate();Go(0);
+    }
     void Quit(){
         quitting=true;
         if(!engine.HasExited) Send("exit");
@@ -203,12 +210,12 @@ internal sealed partial class Shell : Window
                 if(old==null){
                     var args=Environment.GetCommandLineArgs().Skip(1).ToArray();
                     if(args.Length==2)Launch(args);
-                    else if(!hidden&&On("mini")&&!Bool("first"))Mini();
+                    else if(!hidden&&On("mini")&&!Bool("first")&&File.Exists(Path.Combine(Home,"last-version.txt"))&&File.ReadAllText(Path.Combine(Home,"last-version.txt"))=="0.4.0")Mini();
                 }
                 DesktopState();UpdateChrome(old);
             }
             if(old==null && hidden && Bool("hasTray")) AppWindow.Hide();
-            if(wake!=data["restore"].GetValue<int>()){wake=data["restore"].GetValue<int>();ShowHome();}
+            if(wake!=data["restore"].GetValue<int>()){wake=data["restore"].GetValue<int>();if(old!=null)ShowHome();}
             if(lastNotice!=S("notice")){lastNotice=S("notice");Notice(lastNotice);}
             status.Text=(Bool("busy")?S("percent")+"   ·   "+S("eta")+"   ":"")+S("status");
             if(toast!=S("toast") && S("toast").Length>0){
@@ -224,6 +231,9 @@ internal sealed partial class Shell : Window
                 foreach(string name in names){page=name;Render(false);host.UpdateLayout();}
                 // Exercise populated lists and interrupted page and sidebar transitions without submitting jobs.
                 Items("queue").Add("https://example.invalid/preview");
+                data["accounts"]["youtube · default · auto"]="Verified";
+                data["playlists"]["Sample"]=JsonNode.Parse("[\"https://example.invalid/preview\"]");
+                Items("history").Add(JsonNode.Parse("[\"https://example.invalid/preview\",\"Preview\",\"2026-01-01\",\"default\",\"Processed\",\"\",\"\"]"));
                 Items("metrics").Add(JsonNode.Parse("[\"YouTube\",\"UI check\",\"2026-01-01 11:00\",12,1,0]"));
                 Items("holds").Add(JsonNode.Parse("[\"review\",\"youtube\",\"default\",1]"));
                 data["options"]["advanced"]=true;
@@ -249,14 +259,19 @@ internal sealed partial class Shell : Window
                     throw new Exception("Mini mode lost its title bar");
                 Mini();nav.UpdateLayout();
                 if(nav.Children[0].Visibility!=Visibility.Visible)throw new Exception("Full workspace did not return");
+                Travel(true);Travel(false);
+                if(page!="Queue")throw new Exception("History did not restore the queue");
+                RunCommand("Windows integration");nav.UpdateLayout();
+                if(!sections["Windows integration"].IsExpanded)throw new Exception("Settings search failed");
                 File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.4.0");
                 Quit();clock.Start();return;
             }
             string keys=page switch{
-                "Queue"=>"queue images details busy paused target visibility profile edits pins playlists removed",
+                "Queue"=>"queue busy paused edits pins playlists removed",
                 "Calendar"=>"jobs profile", "Settings"=>"tray notify update youtube tiktok options offer versions",
                 "Analytics"=>"metrics refreshed events posted failed audience","History"=>"events history holds",
                 "Channels"=>"feeds pending",_=>"jobs feeds accounts history events holds queue busy paused posted failed images active profile"};
+            if(old!=null&&page=="Queue")RefreshPreviews(old);
             if(old==null || keys.Split(' ').Any(k=>!JsonNode.DeepEquals(old[k],data[k])))Render(old==null);
         }catch(IOException){}
     }
@@ -264,20 +279,33 @@ internal sealed partial class Shell : Window
         var panel=Column(Text("Opening your workspace",25));
         foreach(int h in new[]{110,86,148,148}) panel.Children.Add(Tile(new Grid{Height=h}));
         if(reduced){host.Children.Add(panel);return;}
+        var sheen=new Border{Width=125,Opacity=.14,HorizontalAlignment=HorizontalAlignment.Left,IsHitTestVisible=false,
+            Background=new LinearGradientBrush{StartPoint=new Windows.Foundation.Point(0,0),EndPoint=new Windows.Foundation.Point(1,0),
+            GradientStops={new GradientStop{Color=Microsoft.UI.Colors.Transparent,Offset=0},new GradientStop{Color=Microsoft.UI.Colors.White,Offset=.5},
+                new GradientStop{Color=Microsoft.UI.Colors.Transparent,Offset=1}}}};
+        var surface=new Grid();surface.Children.Add(panel);surface.Children.Add(sheen);
         var animation=new DoubleAnimation{From=.35,To=1,Duration=new Duration(TimeSpan.FromMilliseconds(740)),
             AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever};
         Storyboard.SetTarget(animation,panel);Storyboard.SetTargetProperty(animation,"Opacity");
-        var story=new Storyboard(); story.Children.Add(animation);host.Children.Add(panel);
-        panel.Loaded+=(_,_)=>story.Begin();
+        var story=new Storyboard(); story.Children.Add(animation);host.Children.Add(surface);
+        panel.Loaded+=(_,_)=>{
+            story.Begin();
+            var c=Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(sheen).Compositor;
+            var slide=c.CreateVector3KeyFrameAnimation();slide.Target="Translation";
+            slide.InsertKeyFrame(0,new System.Numerics.Vector3(-150,0,0));slide.InsertKeyFrame(1,new System.Numerics.Vector3((float)host.ActualWidth,0,0));
+            slide.Duration=TimeSpan.FromMilliseconds(1250);
+            slide.IterationBehavior=Microsoft.UI.Composition.AnimationIterationBehavior.Forever;
+            sheen.StartAnimation(slide);
+        };
         panel.Unloaded+=(_,_)=>story.Stop();
     }
-    readonly TextBlock heading=Text("",27,true);
+    readonly TextBlock heading=Text("",27,true),crumb=Text("",17);
     void Render(bool animate){
         liveProgress=null;liveMessage=null;
         counters.Clear();
-        localSearch=null;
+        previewUpdates.Clear();localSearch=null;
         var panel=Column();
-        heading.Text=page;
+        heading.Text=page;crumb.Text="";
         panel.MaxWidth=1100;
         panel.HorizontalAlignment=HorizontalAlignment.Stretch;
         panel.Spacing=10;

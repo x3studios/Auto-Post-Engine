@@ -36,7 +36,7 @@ internal sealed partial class Shell
         int max=Math.Max(1,days.Max(d=>d.Value.GetValue<int>()));
         foreach(var pair in days){
             int n=pair.Value.GetValue<int>();
-            var day=DateTime.ParseExact(pair.Key,"yyyy-MM-dd",null);
+            var day=DateTime.ParseExact(pair.Key,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
             string label=$"{day:ddd d MMM}   ·   {n} posted";
             var b=Btn("",()=>result.Text=label);
             b.Content=Column(new Border{Style=StyleFor("Indicator"),Height=4+54.0*n/max,Width=14},Text(day.ToString("ddd"),12));
@@ -77,7 +77,7 @@ internal sealed partial class Shell
             case "Choose files":Go(1);Files();return true;
             case "Customise dashboard":Go(0);Arrange();return true;
             case "Video options":Video();return true;
-            case "Refresh analytics":Go(4);Send("analytics");return true;
+            case "Refresh analytics":Go(4);Send("analytics",S("links"));return true;
         }
         return false;
     }
@@ -91,10 +91,10 @@ internal sealed partial class Shell
         var section=Fold(title,glyph,Column(body,star),subtitle);
         sections[title]=section;section.Tag=subtitle;
         section.IsExpanded=focusGroup==title||On("open"+title);
-        section.Expanding+=(_,_)=>Save("open"+title,"true");
-        section.Collapsed+=(_,_)=>Save("open"+title,"false");
+        section.Expanding+=(_,_)=>{crumb.Text="›   "+title;Save("open"+title,"true");};
+        section.Collapsed+=(_,_)=>{crumb.Text="";Save("open"+title,"false");};
         if(focusGroup==title){
-            focusGroup="";
+            focusGroup="";crumb.Text="›   "+title;
             section.Loaded+=(_,_)=>{section.StartBringIntoView();Pop(section);};
         }
         panel.Children.Add(section);

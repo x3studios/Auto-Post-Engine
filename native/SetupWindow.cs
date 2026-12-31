@@ -111,6 +111,31 @@ internal sealed partial class SetupWindow:Window
         }
     }
 
+    readonly ToggleSwitch launch=new(){IsOn=true};
+    readonly TextBlock stage=Label("Step 1 of 3   ·   Choose options",13),detail=Label("",13),space=Label("",13);
+    readonly Button remove=new(){Content="Uninstall"};
+    async void Remove(string folder){
+        string exe=Path.Combine(folder,"unins000.exe");
+        if(!File.Exists(exe))return;
+        var typing=new TextBox{Header="Type UNINSTALL to confirm"};
+        var confirm=new ContentDialog{Title="Uninstall Auto Post Engine?",XamlRoot=frame.Root.XamlRoot,
+            RequestedTheme=frame.Root.RequestedTheme,Content=new StackPanel{Spacing=12,Children={
+                Label("Close Auto Post Engine first. Settings, accounts and videos will be kept. Use in-app uninstall to remove data.",14),typing}},
+            PrimaryButtonText="Uninstall",CloseButtonText="Cancel",IsPrimaryButtonEnabled=false};
+        typing.TextChanged+=(_,_)=>confirm.IsPrimaryButtonEnabled=typing.Text=="UNINSTALL";
+        if(await confirm.ShowAsync()!=ContentDialogResult.Primary||typing.Text!="UNINSTALL")return;
+        try{
+            active=committing=true;start.IsEnabled=remove.IsEnabled=cancel.IsEnabled=false;
+            heading.Text="Removing Auto Post Engine";
+            using var process=Process.Start(new ProcessStartInfo(exe,"/VERYSILENT /NORESTART"){UseShellExecute=true});
+            await process.WaitForExitAsync();
+            if(process.ExitCode!=0||File.Exists(exe))throw new IOException("Close the app and try again.");
+            File.WriteAllText(Path.Combine(Work,"skip-launch"),"");done=true;Close();
+        }catch(Exception ex){
+            active=committing=false;start.IsEnabled=remove.IsEnabled=cancel.IsEnabled=true;
+            error.Message=ex.Message;error.IsOpen=true;heading.Text="Uninstall needs attention";
+        }
+    }
     public SetupWindow(){
         string prior=Registry.GetValue(@"HKEY_CURRENT_USER\Software\x3studios\AutoPostEngine","Path",null) as string;
         string location=prior??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Auto Post Engine");
@@ -134,24 +159,41 @@ internal sealed partial class SetupWindow:Window
             if(folder!=null)path.Text=Path.GetFileName(folder.Path).Equals("Auto Post Engine",StringComparison.OrdinalIgnoreCase)?
                 folder.Path:Path.Combine(folder.Path,"Auto Post Engine");
         };
+        long required=long.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"required.txt")));
+        remove.Click+=(_,_)=>Remove(location);
         path.TextChanged+=(_,_)=>{
             bool repair=File.Exists(Path.Combine(path.Text,"AutoPostEngine.exe"));
-            start.Content=repair?"Repair / update":"Install";
+            start.Content=repair?"Repair or modify":"Install";
+            remove.Visibility=repair&&prior!=null&&path.Text.Equals(location,StringComparison.OrdinalIgnoreCase)?Visibility.Visible:Visibility.Collapsed;
+            space.Text=$"{Math.Ceiling(required/1048576d)} MB installed";
+            try{
+                var drive=new DriveInfo(Path.GetPathRoot(path.Text));
+                if(drive.DriveType==DriveType.Fixed)space.Text+=$"   ·   {drive.AvailableFreeSpace/1073741824d:F1} GB available";
+            }catch(Exception){}
             heading.Text=repair?"Repair or update":"Install Auto Post Engine";
         };
         path.Text=location;
-        preferences.Children.Add(Card(Pair(path,browse)));
+        preferences.Children.Add(Card(new StackPanel{Spacing=6,Children={Pair(path,browse),space}}));
         var toggles=new StackPanel{Spacing=4};
         toggles.Children.Add(Setting("\uE7F4","Create a desktop shortcut",shortcut));
         toggles.Children.Add(Setting("\uE768","Launch at sign-in",startup));
         toggles.Children.Add(Setting("\uE713","Advanced mode",advanced));
+        toggles.Children.Add(Setting("\uE8A7","Open after setup",launch));
         preferences.Children.Add(toggles);
         progress.Children.Add(Card(overall.View));progress.Children.Add(Card(component.View));progress.Children.Add(estimate);
         var content=new StackPanel{Spacing=14,Margin=new Thickness(24,10,24,16)};
-        content.Children.Add(heading);content.Children.Add(hint);content.Children.Add(error);
+        progress.Children.Add(new Expander{Header="Installation details",Content=detail,HorizontalAlignment=HorizontalAlignment.Stretch});
+        var logo=new Image{Height=38,Width=38,Source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory,"icon.png")))};
+        if(animate)logo.Loaded+=(_,_)=>{
+            var c=ElementCompositionPreview.GetElementVisual(logo).Compositor;
+            var zoom=c.CreateVector3KeyFrameAnimation();zoom.Target="Scale";zoom.Duration=TimeSpan.FromMilliseconds(240);
+            zoom.InsertKeyFrame(0,new Vector3(.7f,.7f,1));zoom.InsertKeyFrame(1,Vector3.One);
+            logo.CenterPoint=new Vector3(19,19,0);logo.StartAnimation(zoom);
+        };
+        content.Children.Add(Pair(heading,logo));content.Children.Add(stage);content.Children.Add(hint);content.Children.Add(error);
         content.Children.Add(preferences);content.Children.Add(progress);
         var footer=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(24,12,24,20)};
-        footer.Children.Add(start);footer.Children.Add(pause);footer.Children.Add(cancel);
+        footer.Children.Add(remove);footer.Children.Add(start);footer.Children.Add(pause);footer.Children.Add(cancel);
         var surface=frame.Surface;
         surface.RowDefinitions.Add(new RowDefinition());surface.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         surface.Children.Add(new ScrollViewer{Content=content});Grid.SetRow(footer,1);surface.Children.Add(footer);
@@ -164,7 +206,7 @@ internal sealed partial class SetupWindow:Window
         AppWindow.Closing+=(_,e)=>{if(active&&!done){e.Cancel=true;Cancel();}};
         start.Click+=async(_,_)=>await Run();
         frame.Root.Loaded+=async(_,_)=>{
-            frame.Size(560,536,true);
+            frame.Size(560,666,true);
             if(Silent)await Run();
         };
         Activate();
@@ -188,16 +230,19 @@ internal sealed partial class SetupWindow:Window
                     throw new IOException("Choose an empty folder or an existing Auto Post Engine installation.");
                 args.ArgumentList.Add("/DIR="+dir);
                 args.ArgumentList.Add("/TASKS="+(shortcut.IsOn?"desktopicon":"!desktopicon"));
+                args.ArgumentList.Add("/SHORTCUT="+(shortcut.IsOn?"1":"0"));
                 args.ArgumentList.Add("/ADVANCED="+(advanced.IsOn?"1":"0"));
                 args.ArgumentList.Add("/STARTUP="+(startup.IsOn?"1":"0"));
             }
+            stage.Text="Step 2 of 3   ·   Verify and unpack";
+            remove.Visibility=Visibility.Collapsed;
             active=true;error.IsOpen=false;
             cancellation=new CancellationTokenSource();resume.Set();
             start.Visibility=preferences.Visibility=Visibility.Collapsed;
             pause.Visibility=progress.Visibility=Visibility.Visible;
             heading.Text="Installing Auto Post Engine";
             hint.Text="Your videos, accounts and preferences will be kept.";
-            frame.Size(560,438,true);
+            frame.Size(560,562,true);
             frame.Root.UpdateLayout();
             if(Test){
                 foreach(var n in new[]{0,1,50,100}){
@@ -210,6 +255,7 @@ internal sealed partial class SetupWindow:Window
             await Task.Run(()=>Unpack(cancellation.Token));
             cancellation.Token.ThrowIfCancellationRequested();
             committing=true;pause.Visibility=Visibility.Collapsed;cancel.IsEnabled=false;
+            stage.Text="Step 3 of 3   ·   Install";
             Set("Installing application files",85,0,"Finishing setup…");
             using var process=Process.Start(args);
             var clock=Stopwatch.StartNew();
@@ -223,6 +269,15 @@ internal sealed partial class SetupWindow:Window
             }
             if(process.ExitCode!=0||!File.Exists(Path.Combine(Work,"location.txt")))throw new IOException("Windows setup failed with code "+process.ExitCode);
             Set("Installation complete",100,100,"Ready");
+            hint.Text=launch.IsOn?"Choose Finish to open Auto Post Engine.":"Choose Finish to close setup.";
+            stage.Text="✓   Setup complete";
+            heading.Text="Ready to go";
+            if(!Silent){
+                if(!launch.IsOn)File.WriteAllText(Path.Combine(Work,"skip-launch"),"");
+                cancel.Content="Finish";cancel.IsEnabled=true;done=true;
+                cancel.Click+=(_,_)=>Close();
+                return;
+            }
             await Task.Delay(420);
             done=true;Close();
         }catch(OperationCanceledException){active=false;Close();}
@@ -230,12 +285,15 @@ internal sealed partial class SetupWindow:Window
             active=committing=false;
             if(Silent){Fail(e);Close();return;}
             error.Message=e.Message;error.IsOpen=true;heading.Text="Setup needs attention";
+            stage.Text="Step 1 of 3   ·   Choose options";
+
             progress.Visibility=pause.Visibility=Visibility.Collapsed;
             preferences.Visibility=start.Visibility=Visibility.Visible;cancel.IsEnabled=true;
             frame.Size(560,630,true);
         }finally{cancellation?.Dispose();}
     }
     void Set(string name,int total,int current,string eta){
+        detail.Text=string.Join("\n",parts.Select(p=>$"{p.Label}   ·   {p.Size/1048576d:F1} MB"))+"\n"+name+"   ·   "+current+"%";
         overall.Update("Overall progress",total,animate);component.Update(name,current,animate && total!=100);estimate.Text=eta;
     }
     void Unpack(CancellationToken token){

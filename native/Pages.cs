@@ -95,7 +95,7 @@ internal sealed partial class Shell
         var accounts=Column(Text("Connected accounts",18,true),Text("Last verified in the browser",13));
         foreach(var kv in data["accounts"].AsObject())
         {
-            string slot=kv.Key.Split('·')[1].Trim();
+            string slot=kv.Key.Split('·').ElementAtOrDefault(1)?.Trim()??"default" ;
             var portrait=new PersonPicture{DisplayName=kv.Key,Width=36,Height=36};
             var use=Btn(slot==S("profile")?"Selected":"Use slot",()=>Send("queuePrefs","",new{profile=slot,target=S("target"),visibility=S("visibility")}));
             use.IsEnabled=!Bool("busy")&&slot!=S("profile");
@@ -124,7 +124,7 @@ internal sealed partial class Shell
         var profile=Profile();var visibility=VisibilityPick();
         var destination=Pick("Destination",Label(S("target")),"Process only","YouTube","TikTok","YouTube + TikTok");
         var options=Adaptive(destination,profile,visibility);
-        options.IsHitTestVisible=!Bool("busy");
+        foreach(var item in new[]{destination,profile,visibility})item.IsEnabled=!Bool("busy");
         foreach(var choice in new[]{destination,profile,visibility})choice.SelectionChanged+=(_,_)=>{
             if(destination.SelectedIndex>=0&&profile.SelectedIndex>=0&&visibility.SelectedIndex>=0)
                 Send("queuePrefs","",new{target=new[]{"none","youtube","tiktok","both"}[destination.SelectedIndex],
@@ -141,7 +141,7 @@ internal sealed partial class Shell
         MediaList(panel);
     }
     void Channels(StackPanel panel){
-        var link=new TextBox{PlaceholderText="YouTube channel, Shorts tab or TikTok profile"};
+        var link=localSearch=new TextBox{PlaceholderText="YouTube channel, Shorts tab or TikTok profile"};
         var mode=Pick("Choose video","Newest","Newest","Random");
         var interval=Pick("Check every (hours)","24","1","3","6","12","24","168");
         var target=Pick("Destination","YouTube","YouTube","TikTok");
@@ -255,6 +255,10 @@ internal sealed partial class Shell
     }
     void Settings(StackPanel panel){
         sections.Clear();
+        FrameworkElement Reset(FrameworkElement control,Action restore){
+            var reset=WindowFrame.IconButton("\uE777","Reset to default",restore);
+            var line=Split(control,reset);line.ColumnDefinitions[1].Width=GridLength.Auto;return line;
+        }
         var search=localSearch=new TextBox{PlaceholderText="Find a setting"};
         panel.Children.Add(search);
         search.TextChanged+=(_,_)=>{
@@ -274,7 +278,7 @@ internal sealed partial class Shell
         NumberBox Limit(string name,string key)=>new(){Header=name,Minimum=1,Maximum=100,Value=int.Parse(S(key)),SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Inline};
         var yt=Limit("YouTube","youtube");var tt=Limit("TikTok","tiktok");
         Section(panel,1,"\uE787","Daily limits, tray and updates",Column(Text("Maximum daily attempts per destination, including jobs held for review. Manual batches and channel rules are separate.",13),
-            Adaptive(yt,tt),Adaptive(tray,notify,updates),Btn("Save preferences",()=>{
+            Adaptive(Reset(yt,()=>yt.Value=3),Reset(tt,()=>tt.Value=3)),Adaptive(Reset(tray,()=>tray.IsOn=false),Reset(notify,()=>notify.IsOn=true),Reset(updates,()=>updates.IsOn=true)),Btn("Save preferences",()=>{
                 if(!double.IsFinite(yt.Value)||!double.IsFinite(tt.Value)){Notice("Enter a daily limit.");return;}
                 Send("settings","",new{youtube=(int)yt.Value,tiktok=(int)tt.Value,tray=tray.IsOn,notify=notify.IsOn,update=updates.IsOn});
             },true)));
@@ -283,7 +287,7 @@ internal sealed partial class Shell
         var advanced=Toggle("Advanced mode",Option("advanced"));var awake=Toggle("Stay awake during jobs",Option("awake"));
         var tags=Number("Random hashtags per video",data["options"]["randomTags"].GetValue<int>(),0,20);
         var original=Toggle("Original hashtags",Option("originalTags"));
-        Section(panel,2,"\uE714","Advanced mode, sleep, startup and hashtags",Column(Adaptive(advanced,awake,startup),Adaptive(original,tags),
+        Section(panel,2,"\uE714","Advanced mode, sleep, startup and hashtags",Column(Adaptive(Reset(advanced,()=>advanced.IsOn=false),Reset(awake,()=>awake.IsOn=false),Reset(startup,()=>startup.IsOn=false)),Adaptive(Reset(original,()=>original.IsOn=true),Reset(tags,()=>tags.Value=0)),
             Row(Btn("Apply",()=>Send("options","",new{advanced=advanced.IsOn,awake=awake.IsOn,randomTags=Num(tags),originalTags=original.IsOn}),true),
             Btn("Edit hashtags.txt",()=>Send("hashtags")),Btn("Processing",Video))));
         Section(panel,3,"\uE7F8","Explorer, Windows Hello, mini mode and shortcuts",Integration());

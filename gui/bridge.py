@@ -74,6 +74,10 @@ class Bridge(Studio):
 
     def complete(self, summary, text):
         w = self.w
+        if self.batch_start and not any(summary[k] for k in ('failed','crashed','stopped')):
+            seconds=(time.monotonic()-self.batch_start)/max(1,getattr(w,'job_total',1))
+            samples=self.plan.get('jobTimes',[])
+            self.plan.set('jobTimes',(samples+[round(seconds)])[-12:])
         self.toast = str(time.time_ns())+'|'+text if w.notifications.isChecked() else ''
         if self.toast and w.tray and not (self.root/'alive').exists():
             w.tray.showMessage('Auto Post Engine',text)
@@ -235,11 +239,15 @@ class Bridge(Studio):
             if source not in self.images and not source.startswith(('https://','http://')):
                 self.thumbnail(source)
         history=w.db.get_all_history()
+        recent=[r[5] for r in history[:8] if r[5] and os.path.isfile(r[5])]
+        for src in recent:
+            if src not in self.images:self.thumbnail(src)
+        samples=self.plan.get('jobTimes',[])
         metrics=self.plan.get('metrics',[])
         events=list(self.plan.db.execute('SELECT stamp,status,detail FROM events ORDER BY id DESC LIMIT 100'))
         week=[str(dt.date.today()-dt.timedelta(days=n)) for n in range(6,-1,-1)]
-        state=dict(week={day:sum(r[2].startswith(day) and r[4]=='Posted' for r in history) for day in week},
-                   details={s:self.details[s] for s in queue if s in self.details},queue=queue,images={s:self.images[s] for s in queue if s in self.images},
+        state=dict(average=round(sum(samples)/len(samples)) if samples else 0,week={day:sum(r[2].startswith(day) and r[4]=='Posted' for r in history) for day in week},
+                   details={s:self.details[s] for s in queue if s in self.details},queue=queue,images={s:self.images[s] for s in queue+recent if s in self.images},
                    busy=w._busy,paused=w.paused,status=w.status_text.text(),percent=w.live_pct.text(),
                    history=history[:200],events=events,posted=sum(r[4]=='Posted' for r in history),
                    failed=self.plan.db.execute("SELECT count(*) FROM events WHERE status='Failed'").fetchone()[0],

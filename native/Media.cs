@@ -76,6 +76,12 @@ internal sealed partial class Shell
             Send("bulk","",Details());File.Delete(path);
         }
     }
+    readonly Dictionary<string,Action> previewUpdates=new();
+    void RefreshPreviews(JsonNode old){
+        foreach(var pair in previewUpdates)
+            if(!JsonNode.DeepEquals(old["images"]?[pair.Key],data["images"]?[pair.Key])||
+               !JsonNode.DeepEquals(old["details"]?[pair.Key],data["details"]?[pair.Key]))pair.Value();
+    }
     string filterText="",sortBy="Queue order",kind="All";
     string VideoName(string src){
         string title=data["details"]?[src]?["title"]?.ToString();
@@ -162,7 +168,7 @@ internal sealed partial class Shell
             if(list.CanReorderItems)Send("order","",new{sources=list.Items.Cast<ListViewItem>().Select(x=>(string)x.Tag).ToArray()});
         };
         void Populate(){
-            building=true;list.Items.Clear();
+            building=true;previewUpdates.Clear();list.Items.Clear();
             list.AllowDrop=list.CanDragItems=list.CanReorderItems=!Bool("busy")&&sortBy=="Queue order"&&kind=="All"&&filterText=="";
             var matches=videos.Where(src=>(src+" "+VideoName(src)).Contains(filterText,StringComparison.OrdinalIgnoreCase)&&
                 (kind=="All"||kind=="Pinned"&&pins.Contains(src)||kind=="Links"&&src.StartsWith("http")||kind=="Files"&&!src.StartsWith("http")));
@@ -175,7 +181,10 @@ internal sealed partial class Shell
                     if(local)Play(src,preview);else Send("preview",src);
                 }
                 var buttons=Row(Btn(local?"Play":"Thumbnail",Open),Btn("Schedule",()=>{calendarSource=src;Go(3);}),Btn("Edit",()=>Bulk(new[]{src})));
-                var fields=Column(Text((pins.Contains(src)?"Pinned   ·   ":"")+Short(VideoName(src)),14,true),buttons);
+                var label=Text((pins.Contains(src)?"Pinned   ·   ":"")+Short(VideoName(src)),14,true);
+                var fields=Column(label,buttons);
+                if(int.TryParse(S("average"),out int avg)&&avg>0)
+                    fields.Children.Add(Text($"Roughly {Math.Ceiling(avg/60d)} min based on recent batches",12));
                 var edit=Fold("Post details","\uE70F",new Grid());
                 edit.Expanding+=(_,_)=>{
                     if(edit.Content is StackPanel)return;
@@ -186,6 +195,13 @@ internal sealed partial class Shell
                 };
                 fields.Children.Add(edit);
                 var line=Split(preview,fields);line.ColumnDefinitions[0].Width=GridLength.Auto;
+                previewUpdates[src]=()=>{
+                    line.Children.Remove(preview);
+                    preview=Preview(src);
+                    line.Children.Add(preview);
+                    Reveal(preview);
+                    label.Text=(pins.Contains(src)?"Pinned   ·   ":"")+Short(VideoName(src));
+                };
                 var item=new ListViewItem{Content=line,Tag=src,HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new Thickness(6,10,6,10)};
                 var menu=new MenuFlyout();
                 void Add(string text,Action action){var option=new MenuFlyoutItem{Text=text};option.Click+=(_,_)=>action();menu.Items.Add(option);}
@@ -204,7 +220,7 @@ internal sealed partial class Shell
         order.SelectionChanged+=(_,_)=>{sortBy=order.SelectedItem.ToString();Populate();};
         source.SelectionChanged+=(_,_)=>{kind=source.SelectedItem.ToString();Populate();};
         Populate();
-        panel.Children.Add(Row(Btn("Select all",()=>list.SelectAll()),Text("Drag in queue order to change the batch.",13)));
+        panel.Children.Add(Row(Btn("Select all",()=>list.SelectAll()),Text("Drag in queue order to change the batch. Pinned items stay first.",13)));
         var surface=new Grid();surface.Children.Add(list);surface.Children.Add(bar);panel.Children.Add(surface);
     }
 }

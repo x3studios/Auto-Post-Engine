@@ -43,6 +43,7 @@ static class Bootstrap {
                 if(File.Exists(error)) throw new Exception(File.ReadAllText(error));
                 if(app.ExitCode!=0)return app.ExitCode;
             }
+            if(File.Exists(Path.Combine(staging,"skip-launch")))return 0;
             string location=Path.Combine(staging,"location.txt");
             if(!File.Exists(location))return 2;
             if(!silent)Process.Start(Path.Combine(File.ReadAllText(location,System.Text.Encoding.Default),"AutoPostEngine.exe"));

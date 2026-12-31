@@ -50,7 +50,7 @@ Source: "{src}\ffprobe.exe"; DestDir: "{app}\bin"; Flags: external ignoreversion
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; AppUserModelID: "x3studios.AutoPostEngine.Desktop"
 Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; AppUserModelID: "x3studios.AutoPostEngine.Desktop"
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
@@ -84,6 +84,7 @@ begin
       DeleteFile(ExpandConstant('{app}\appearance.txt'));
       DeleteFile(ExpandConstant('{app}\accent.txt'));
       DeleteFile(ExpandConstant('{app}\last-version.txt'));
+      DeleteFile(ExpandConstant('{app}\.studio\workspace.json'));
       DeleteFile(ExpandConstant('{app}\.studio\state.json'));
       DeleteFile(ExpandConstant('{app}\.studio\metadata-draft.json'));
     end;
@@ -91,7 +92,7 @@ begin
       DelTree(ExpandConstant('{app}\browser_profiles'),True,True,True);
     if RemoveGroup('CACHE','temporary downloads and thumbnail cache') then begin
       DelTree(ExpandConstant('{app}\downloads\temp'),True,True,True);
-      DelTree(ExpandConstant('{app}\.studio'),True,True,True);
+      DelTree(ExpandConstant('{app}\.studio\*.jpg'),False,True,False);
     end;
     if RemoveGroup('VIDEOS','downloaded and processed videos in the app directory') then begin
       DelTree(ExpandConstant('{app}\downloads'),True,True,True);
@@ -120,6 +121,8 @@ begin
       RegWriteStringValue(HKCU,'Software\x3studios\AutoPostEngine','Advanced',ExpandConstant('{param:ADVANCED|0}'));
     if ExpandConstant('{param:ADVANCED|}') <> '' then
       SaveStringToFile(ExpandConstant('{app}\first-mode.txt'),ExpandConstant('{param:ADVANCED|0}'),False);
+    if ExpandConstant('{param:SHORTCUT|}') = '0' then
+      DeleteFile(ExpandConstant('{autodesktop}\{#MyAppName}.lnk'));
     if ExpandConstant('{param:STARTUP|}') = '1' then
       RegWriteStringValue(HKCU,'Software\Microsoft\Windows\CurrentVersion\Run','AutoPostEngine','"'+ExpandConstant('{app}\AutoPostEngine.exe')+'" --tray');
     if ExpandConstant('{param:STARTUP|}') = '0' then
