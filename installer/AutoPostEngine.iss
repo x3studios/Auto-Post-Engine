@@ -1,6 +1,6 @@
 ; Inno Setup script for Auto Post Engine
 #ifndef MyAppVersion
-  #define MyAppVersion "0.4.9"
+  #define MyAppVersion "0.5.0"
 #endif
 
 #define MyAppName "Auto Post Engine"
@@ -60,9 +60,47 @@ Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\video\shell\AutoPos
 Root: HKCU; Subkey: "Software\x3studios\AutoPostEngine"; ValueType: string; ValueName: "Path"; ValueData: "{app}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "AutoPostEngine"; Flags: uninsdeletevalue
 
+[UninstallDelete]
+Type: files; Name: "{app}\{#MyAppExeName}"
+Type: files; Name: "{app}\Engine.exe"
+Type: dirifempty; Name: "{app}\.studio"
+Type: dirifempty; Name: "{app}"
+
 [Code]
 var
   LastPercent: Integer;
+
+function InitializeUninstall(): Boolean;
+var
+  Remaining: Integer;
+begin
+  Result := False;
+  Remaining := 30;
+  if ExpandConstant('{param:WAITFORAPP|0}') = '1' then
+    Remaining := 600;
+  while CheckForMutexes('Local\x3studios.AutoPostEngine,Local\x3studios.AutoPostEngine.Worker') do begin
+    if Remaining = 0 then begin
+      SuppressibleMsgBox('Exit Auto Post Engine from the system tray and try uninstalling again.', mbError, MB_OK, IDOK);
+      Exit;
+    end;
+    Sleep(100);
+    Remaining := Remaining - 1;
+  end;
+  Result := True;
+end;
+
+procedure VerifyRemoved(const FileName: String);
+var
+  Attempt: Integer;
+begin
+  for Attempt := 1 to 30 do begin
+    if not FileExists(FileName) then Exit;
+    if DeleteFile(FileName) then Exit;
+    Sleep(100);
+  end;
+  if FileExists(FileName) then
+    RaiseException('Windows could not remove ' + FileName + '. Close the app and retry.');
+end;
 
 function RemoveGroup(Name, Description: String): Boolean;
 begin
@@ -75,6 +113,8 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usPostUninstall then begin
+    VerifyRemoved(ExpandConstant('{app}\{#MyAppExeName}'));
+    VerifyRemoved(ExpandConstant('{app}\Engine.exe'));
     if RemoveGroup('SETTINGS','preferences, history and schedules') then begin
       DeleteFile(ExpandConstant('{app}\config.json'));
       DeleteFile(ExpandConstant('{app}\config.json.backup'));

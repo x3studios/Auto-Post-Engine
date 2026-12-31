@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![Version](https://img.shields.io/badge/version-v0.4.9-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-v0.5.0-blue?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64-0078D4?style=for-the-badge&logo=windows11&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 
@@ -41,7 +41,7 @@ If a job is interrupted, check the posting destination before resuming. The app 
 ## Scheduling
 
 - **Channels** follows YouTube channels, Shorts tabs or TikTok profiles. Pick newest or random unseen videos from up to 100 recent entries. Review is enabled initially. Open **Rules** to configure filters, limits, account and automatic posting. A positive queue refill target moves review items into the manual queue without starting a batch.
-- **Calendar** posts one whole video per entry. Custom uses a specific time. Other presets select a random time in the configured window on the matching day. Optional jitter adds up to the selected minutes, which can move a post beyond the window. Drag a pending entry to another day to keep its time.
+- **Calendar** posts one whole video per entry. Custom uses a specific time. Other presets select a random time in the configured window on the matching day. Optional jitter adds up to the selected minutes, which can move a post beyond the window.
 - Daily calendar limits cover attempts per platform, including failures. Channel rules and manual batches are separate. Quiet hours defer publishing. Calendar posts more than 15 minutes late can catch up, skip or reschedule to the next occurrence of their local time.
 - **Close to system tray** lets the per-user worker run independently of the window while you are signed in. Use Exit to end the worker. The worker cannot publish while the machine is asleep or signed out. **Stay awake during jobs** is off by default.
 - A watch folder adds stable files to the queue once per path. Metered data or low battery can pause downloads. A one-hour override is available. Parallel downloads use separate metadata and share the configured speed budget.
@@ -109,7 +109,7 @@ Use this tool only for content you own or have permission to use, and follow the
 
 ## Icons
 
-[Fluency icons by Icons8](https://icons8.com/icons/fluency) are provided under the [Icons8 license](https://icons8.com/license), separately from the source code.
+[Navigation and Fluency icons by Icons8](https://icons8.com/icons/fluency) are provided under the [Icons8 license](https://icons8.com/license), separately from the source code.
 
 ## License
 

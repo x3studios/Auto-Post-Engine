@@ -106,14 +106,14 @@ internal sealed partial class Shell
         var notes=Column();
         foreach(var file in Directory.GetFiles(dir,"v*.md").Where(f=>Version.TryParse(Path.GetFileNameWithoutExtension(f).Substring(1),out _)).OrderByDescending(x=>x))
             notes.Children.Add(new Expander{Header=Path.GetFileNameWithoutExtension(file),
-                HorizontalAlignment=HorizontalAlignment.Stretch,IsExpanded=file.EndsWith("v0.4.9.md"),
+                HorizontalAlignment=HorizontalAlignment.Stretch,IsExpanded=file.EndsWith("v0.5.0.md"),
                 Content=Text(File.ReadAllText(file).Replace("**","").Replace("## ",""))});
         await Ask("What’s new",notes,"","Close");
     }
     async void Help(string query=""){
         string[] tips={"Queue · Paste links or choose local files. Use Ctrl or Shift to select videos, then edit their details together.",
           "Accounts · Connect YouTube or TikTok. Reopen Accounts to add another slot. Sign in directly on the platform. Processing only never uploads.",
-          "Calendar · Choose a future date, local time and platform. Drag a pending post to change its day. Review interrupted jobs before re-adding.",
+          "Calendar · Choose a future date, local time and platform. Review interrupted jobs before re-adding.",
           "Channels · Follow a profile to review unseen videos. Enable automatic posting only for videos you are authorised to publish.",
           "Hashtags · Edit hashtags.txt in Settings. Choose the number of tags to sample for each video. Use {title} to keep the original name.",
           "Analytics · Set APE_YOUTUBE_API_KEY or APE_TIKTOK_TOKEN in your user environment and restart. TikTok needs video.list and user.info.stats for follower counts.",
@@ -135,9 +135,12 @@ internal sealed partial class Shell
         var cache=Toggle("Temporary files",false);var videos=Toggle("Downloaded and processed videos",false);
         if(await Ask("Uninstall Auto Post Engine",Column(Text("Also permanently remove the selected data from the app folder. Other files will be kept."),
             preferences,accounts,cache,videos,typing),"Uninstall","Cancel",typing) && typing.Text=="UNINSTALL" && !Bool("busy")){
-            var args="/VERYSILENT /NORESTART /REMOVECACHE="+Convert.ToInt32(cache.IsOn)+" /REMOVESETTINGS="+Convert.ToInt32(preferences.IsOn)+
+            var args="/VERYSILENT /NORESTART /WAITFORAPP=1 /REMOVECACHE="+Convert.ToInt32(cache.IsOn)+" /REMOVESETTINGS="+Convert.ToInt32(preferences.IsOn)+
                 " /REMOVEACCOUNTS="+Convert.ToInt32(accounts.IsOn)+" /REMOVEVIDEOS="+Convert.ToInt32(videos.IsOn);
-            Process.Start(new ProcessStartInfo(Path.Combine(Home,"unins000.exe"),args){UseShellExecute=true});
+            try{
+                Process.Start(new ProcessStartInfo(Path.Combine(Home,"unins000.exe"),args){
+                    WorkingDirectory=Path.GetTempPath(),UseShellExecute=true});
+            }catch(Exception ex){Notice("Could not start uninstall. "+ex.Message);return;}
             Quit();
         }
     }

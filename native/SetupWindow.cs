@@ -140,7 +140,7 @@ internal sealed partial class SetupWindow:Window
             heading.Text="Removing Auto Post Engine";
             using var process=Process.Start(new ProcessStartInfo(exe,"/VERYSILENT /NORESTART"){UseShellExecute=true});
             await process.WaitForExitAsync();
-            if(process.ExitCode!=0||File.Exists(exe))throw new IOException("Close the app and try again.");
+            if(process.ExitCode!=0||File.Exists(exe)||File.Exists(Path.Combine(folder,"AutoPostEngine.exe"))||File.Exists(Path.Combine(folder,"Engine.exe")))throw new IOException("Close the app and try again.");
             File.WriteAllText(Path.Combine(Work,"skip-launch"),"");done=true;Close();
         }catch(Exception ex){
             active=committing=false;start.IsEnabled=remove.IsEnabled=cancel.IsEnabled=true;

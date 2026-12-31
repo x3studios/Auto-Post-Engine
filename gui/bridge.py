@@ -42,6 +42,14 @@ from modules.automation import choose_date
 from modules import maintenance
 class Bridge(Studio):
     def __init__(self, window, root, smoke=False):
+        # Keep the marker alive through Python shutdown, including tray mode.
+        # Windows closes the process handle automatically when the worker exits.
+        if os.name == 'nt':
+            import ctypes
+            create = ctypes.WinDLL('kernel32', use_last_error=True).CreateMutexW
+            create.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p)
+            create.restype = ctypes.c_void_p
+            self.worker_marker = create(None, 0, r'Local\x3studios.AutoPostEngine.Worker')
         self.w = window
         self.root = Path(root)
         self.smoke = smoke

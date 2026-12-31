@@ -16,7 +16,8 @@ internal sealed class WindowFrame
 {
     public readonly Grid Root=new();
     public readonly Grid Surface=new();
-    public readonly Grid Leading=new(),SearchArea=new(){VerticalAlignment=VerticalAlignment.Center};
+    public readonly StackPanel Leading=new(){Orientation=Orientation.Horizontal};
+    public readonly Grid SearchArea=new(){VerticalAlignment=VerticalAlignment.Center};
     public Grid TitleRow=>top;
     public readonly StackPanel Commands=new(){Orientation=Orientation.Horizontal,
         Spacing=2,VerticalAlignment=VerticalAlignment.Center};
@@ -83,7 +84,7 @@ internal sealed class WindowFrame
         double right=custom?(bar.RightInset>0?bar.RightInset/Scale:138):0;
         top.Padding=new Thickness(window is Shell?4:16,0,0,0);
         Commands.Margin=new Thickness(0,0,right+4,0);
-        SearchArea.Margin=new Thickness(0,0,window is Shell?48:0,0);
+        SearchArea.Margin=new Thickness(0,0,window is Shell?92:0,0);
         if(window is Shell){
             double width=Math.Max(0,Math.Min(516,Math.Min(Root.ActualWidth*.43,Root.ActualWidth-2*(right+104))));
             SearchArea.Width=width;

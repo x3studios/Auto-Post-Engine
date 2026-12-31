@@ -122,7 +122,7 @@ internal sealed partial class Shell
         foreach(var kv in data["accounts"].AsObject())
         {
             string slot=kv.Key.Split('·').ElementAtOrDefault(1)?.Trim()??"default" ;
-            var portrait=new PersonPicture{DisplayName=kv.Key,Width=36,Height=36};
+            var portrait=new Outline("\uE77B",36);
             bool active=slot==S("profile")&&kv.Key.Split('·').Last().Trim()==S("browser");
             var use=Btn(active?"Selected":"Use slot",()=>Send("queuePrefs","",new{profile=slot,browser=kv.Key.Split('·').Last().Trim()}));
             use.IsEnabled=!Bool("busy")&&!active;
@@ -247,7 +247,6 @@ internal sealed partial class Shell
         panel.Children.Add(Row(Btn("Previous",()=>{week=week.AddDays(-7);Render(false);}),
             Btn("Today",()=>{week=DateTime.Today;Render(false);}),Btn("Next",()=>{week=week.AddDays(7);Render(false);}),
             Text(week.ToString("d MMM")+" – "+week.AddDays(6).ToString("d MMM yyyy"),17,true)));
-        panel.Children.Add(Text($"Drag a pending post to another day to keep its time. Daily limits   ·   YouTube {S("youtube")}   ·   TikTok {S("tiktok")}",13));
         foreach(var date in Enumerable.Range(0,7).Select(i=>week.AddDays(i))){
             var key=date.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
             var content=Column(date==DateTime.Today?Accent("Today   ·   "+date.ToString("ddd d MMM")):Text(date.ToString("ddd d MMM"),15,true));
@@ -351,7 +350,8 @@ internal sealed partial class Shell
         updateStatus=updateLine;
         checkUpdates=Btn("Check for updates",()=>Send("check"));
         RefreshUpdateButton();
-        var tools=Column(Text("Auto Post Engine   ·   0.4.9",17,true),
+        var tools=Column(Text("Auto Post Engine   ·   0.5.0",17,true),
+            new HyperlinkButton{Content="Icons by Icons8",NavigateUri=new Uri("https://icons8.com/")},
             Row(Btn("Account setup",Accounts),checkUpdates,Btn("What’s new",Changes)),updateLine);
         if(data["offer"].AsObject().Count>0)tools.Children.Add(Btn("Download and install",async ()=>{
             if(await Ask("Install release?",Text("The verified installer will run when idle. Back up before downgrading."),"Continue"))Send("install");

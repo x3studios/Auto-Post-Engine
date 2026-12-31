@@ -36,7 +36,8 @@ internal sealed partial class Shell
     bool counting;
     readonly ResizeMotion railMotion=new();
     readonly TextBlock profileTitle=Text("Accounts",14,true),profileDetail=Text("Connect a service",13);
-    readonly PersonPicture avatar=new(){Width=56,Height=56};
+    readonly Outline avatar=new("\uE77B",56);
+    Button railToggle;
     bool autoCompact;
     bool searching;
     Grid workspace;
@@ -80,7 +81,7 @@ internal sealed partial class Shell
         searchButton.Height=32;searchButton.CornerRadius=new CornerRadius(16);
         searchButton.Style=StyleFor("SelectedEntry");
         searchButton.Padding=new Thickness(12,0,12,0);
-        searchButton.Content=Row(new FontIcon{Glyph="\uE721",FontSize=14},Text("Find a page or setting",14));
+        searchButton.Content=Row(new Outline("\uE721",18),Text("Find a page or setting",14));
         ToolTipService.SetToolTip(searchButton,"Search (Ctrl+K)");
         find.CornerRadius=new CornerRadius(16);
         chrome.Commands.Children.Add(miniButton);chrome.Commands.Children.Add(helpButton);
@@ -110,21 +111,12 @@ internal sealed partial class Shell
         var list=Column();list.Spacing=4;list.Margin=new Thickness(8,8,8,10);
         rail.Children.Add(new ScrollViewer{VerticalScrollBarVisibility=ScrollBarVisibility.Hidden,Width=Wide,Content=list,HorizontalScrollMode=ScrollMode.Disabled,
             HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
-        bool highContrast=new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
         void Entry(string icon,string text,Action click){
             var button=Btn("",click);
             button.HorizontalAlignment=HorizontalAlignment.Stretch;button.HorizontalContentAlignment=HorizontalAlignment.Left;
             button.Padding=new Thickness(8,0,8,0);button.VerticalAlignment=VerticalAlignment.Center;button.MinHeight=36;button.Height=36;button.Style=StyleFor("ChromeButton");
             var caption=Text(text);caption.TextWrapping=TextWrapping.NoWrap;
-            var tint=icon switch{
-                "\uE80F"=>Microsoft.UI.Colors.SandyBrown,
-                "\uE787"=>Microsoft.UI.Colors.MediumTurquoise,
-                "\uE9D2"=>Microsoft.UI.Colors.MediumPurple,
-                "\uE81C"=>Microsoft.UI.Colors.LightSeaGreen,
-                "\uE713"=>Microsoft.UI.Colors.SlateGray,
-                _=>Microsoft.UI.Colors.DodgerBlue
-            };
-            var row=Row(new Outline(icon,highContrast?null:new SolidColorBrush(tint)),caption);row.Spacing=12;
+            var row=Row(new Outline(icon),caption);row.Spacing=12;
             button.Content=row;
             ToolTipService.SetToolTip(button,new ToolTip{Content=text,Placement=PlacementMode.Right});
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,text);
@@ -139,11 +131,13 @@ internal sealed partial class Shell
         entries[0].Content=Row(avatar,identity);
         entries[0].Height=80;entries[0].Margin=new Thickness(0,0,0,12);
         for(int i=0;i<names.Length;i++){int index=i;Entry(icons[i],names[i],()=>Go(index));}
-        Entry("\uE700","Toggle sidebar",()=>{
+        railToggle=WindowFrame.IconButton("\uE700","Collapse sidebar",()=>{
+            if(data==null)return;
             autoCompact=false;
             SetRail(goal==Wide?Narrow:Wide);
             Save("compactSidebar",goal==Narrow?"true":"false");
         });
+        chrome.Leading.Children.Add(railToggle);
         nav.Children.Add(split);nav.Children.Add(compact);
         nav.SizeChanged+=(_,e)=>{
             if(mini||e.NewSize.Width<=0)return;
@@ -183,7 +177,7 @@ internal sealed partial class Shell
                 var c=CompositionTarget.GetCompositorForCurrentThread();
                 var slide=c.CreateVector3KeyFrameAnimation();slide.Target="Translation";
                 marker.CenterPoint=new Vector3(1.5f,9,0);
-                float distance=(previous-i)*40;
+                float distance=(previous-i)*(float)(entries[1].Height+4);
                 slide.InsertKeyFrame(0,new Vector3(0,distance,0));
                 slide.InsertKeyFrame(.38f,new Vector3(0,distance*.36f,0));
                 var stretch=c.CreateVector3KeyFrameAnimation();
@@ -218,13 +212,21 @@ internal sealed partial class Shell
     void SetRail(int width){
         if(width==goal)return;
         goal=width;
+        var hint=width==Narrow?"Expand sidebar":"Collapse sidebar";
+        ToolTipService.SetToolTip(railToggle,hint);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(railToggle,hint);
 
         railMotion.Run(rail.Width,width,reduced,w=>{
             rail.Width=((FrameworkElement)rail.Children[0]).Width=w;
             workspace.Margin=new Thickness(w,0,0,0);
             foreach(var button in entries){
                 var label=(FrameworkElement)((StackPanel)button.Content).Children[1];
-                if(button==entries[0])avatar.Width=avatar.Height=Math.Clamp(w-32,32,56);
+                double t=Math.Clamp((w-Narrow)/(Wide-Narrow),0,1);
+                bool account=button==entries[0];
+                button.Height=48+(account?32:-12)*t;
+                button.Width=w==Narrow?48:double.NaN;
+                button.HorizontalContentAlignment=w==Narrow?HorizontalAlignment.Center:HorizontalAlignment.Left;
+                if(account)avatar.Width=avatar.Height=32+24*t;
                 label.Visibility=w<=Narrow+16?Visibility.Collapsed:Visibility.Visible;
                 label.Opacity=Math.Clamp((w-Narrow-48)/96,0,1);
                 label.MaxWidth=Math.Max(0,w-Narrow-12);
@@ -309,7 +311,7 @@ internal sealed partial class Shell
         compact.Visibility=mini?Visibility.Visible:Visibility.Collapsed;
         backButton.Visibility=mini?Visibility.Collapsed:Visibility.Visible;
         backButton.IsEnabled=back.Count>0;
-        chrome.SearchArea.Visibility=searchButton.Visibility=helpButton.Visibility=mini?Visibility.Collapsed:Visibility.Visible;
+        railToggle.Visibility=chrome.SearchArea.Visibility=searchButton.Visibility=helpButton.Visibility=mini?Visibility.Collapsed:Visibility.Visible;
         ((Outline)miniButton.Content).Set(mini?"\uE740":"\uE8A7");
         string label=mini?"Full window":"Mini mode";
         ToolTipService.SetToolTip(miniButton,label);
@@ -339,7 +341,7 @@ internal sealed partial class Shell
         info.ActionButton=text.Contains("removed from queue")?Btn("Undo",()=>Send("undo")):
             Btn("Copy details",()=>Copy(text));
         if(info.Severity==InfoBarSeverity.Success && !reduced){
-            info.IconSource=new FontIconSource{Glyph="\uE73E"};
+            info.IconSource=new BitmapIconSource{UriSource=Outline.Asset("\uE73E"),ShowAsMonochrome=false};
             DispatcherQueue.TryEnqueue(()=>Pop(info));
         }else info.IconSource=null;
     }
@@ -372,8 +374,8 @@ internal sealed partial class Shell
             CheckConditions();
             if(data["free"].GetValue<double>()<Math.Max(2,data["forecast"].GetValue<double>()))Notice("Low storage. Free space before starting a batch.");
             var marker=Path.Combine(Home,"last-version.txt");
-            bool updated=!File.Exists(marker)||File.ReadAllText(marker)!="0.4.9";
-            try{File.WriteAllText(marker,"0.4.9");}catch(IOException){}
+            bool updated=!File.Exists(marker)||File.ReadAllText(marker)!="0.5.0";
+            try{File.WriteAllText(marker,"0.5.0");}catch(IOException){}
             if(!hidden){if(Bool("first")||updated)DispatcherQueue.TryEnqueue(async ()=>{
                 await System.Threading.Tasks.Task.Delay(reduced?0:480);
                 if(!quitting&&!dialog&&AppWindow.IsVisible){if(Bool("first"))Accounts();else Changes();}

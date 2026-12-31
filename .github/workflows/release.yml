@@ -86,9 +86,17 @@ jobs:
       - name: Verify uninstall and preserved data
         run: |
           $v = (Get-Content VERSION -Raw).Trim()
-          $remove = Start-Process -FilePath "dist/smoke/unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -PassThru
+          # Simulate a desktop window still closing when the in-app uninstall starts.
+          $marker = [System.Threading.Mutex]::new($false, 'Local\x3studios.AutoPostEngine')
+          try {
+            $remove = Start-Process -FilePath "dist/smoke/unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /WAITFORAPP=1" -PassThru
+            Start-Sleep -Seconds 4
+            if ($remove.HasExited -or !(Test-Path dist/smoke/AutoPostEngine.exe)) { throw "Uninstall did not wait for the desktop" }
+          } finally {
+            $marker.Dispose()
+          }
           if (!$remove.WaitForExit(90000)) { throw "Uninstaller timed out" }
-          if ($remove.ExitCode -ne 0 -or (Test-Path dist/smoke/AutoPostEngine.exe) -or !(Test-Path dist/smoke/calendar.db)) { throw "Uninstall or data retention check failed" }
+          if ($remove.ExitCode -ne 0 -or (Test-Path dist/smoke/AutoPostEngine.exe) -or (Test-Path dist/smoke/Engine.exe) -or !(Test-Path dist/smoke/calendar.db)) { throw "Uninstall or data retention check failed" }
           Move-Item "dist/AutoPostEngine-$v-Setup.exe" dist/Setup.exe
           git archive --format=zip --prefix=Auto-Post-Engine/ -o dist/source.zip HEAD
       - uses: actions/upload-artifact@v4

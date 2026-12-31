@@ -224,7 +224,7 @@ internal sealed partial class Shell : Window
                 if(old==null){
                     var args=Environment.GetCommandLineArgs().Skip(1).ToArray();
                     if(args.Length==2)Launch(args);
-                    else if(!hidden&&On("mini")&&!Bool("first")&&File.Exists(Path.Combine(Home,"last-version.txt"))&&File.ReadAllText(Path.Combine(Home,"last-version.txt"))=="0.4.9")Mini();
+                    else if(!hidden&&On("mini")&&!Bool("first")&&File.Exists(Path.Combine(Home,"last-version.txt"))&&File.ReadAllText(Path.Combine(Home,"last-version.txt"))=="0.5.0")Mini();
                 }
                 DesktopState();UpdateChrome(old);
             }
@@ -243,6 +243,15 @@ internal sealed partial class Shell : Window
             if(smoke){
                 clock.Stop();
                 foreach(string name in names){page=name;Render(false);host.UpdateLayout();}
+                int initialWidth=goal;
+                SetRail(Narrow);
+                await System.Threading.Tasks.Task.Delay(360);
+                nav.UpdateLayout();
+                if(entries.Count!=names.Length+1||entries.Any(b=>b.Width!=48||b.Height!=48))
+                    throw new Exception("Compact navigation must have square buttons");
+                foreach(var glyph in icons.Append("\uE77B"))
+                    if(!File.Exists(Outline.Asset(glyph).LocalPath))throw new Exception("Missing sidebar artwork");
+                SetRail(initialWidth);
                 // Exercise populated lists and interrupted page and sidebar transitions without submitting jobs.
                 Items("queue").Add("https://example.invalid/preview");
                 data["accounts"]["youtube · default · auto"]="Verified";
@@ -292,7 +301,7 @@ internal sealed partial class Shell : Window
                 if(page!="Calendar"||Locate(host,"Posting window")==null)throw new Exception("Calendar control missing");
                 RunCommand("Windows Hello on launch");nav.UpdateLayout();
                 if(!sections["Windows integration"].IsExpanded)throw new Exception("Settings search failed");
-                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.4.9");
+                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.5.0");
                 Quit();clock.Start();return;
             }
             string keys=page switch{
