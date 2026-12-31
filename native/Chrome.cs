@@ -208,12 +208,6 @@ internal sealed partial class Shell
             slide.InsertKeyFrame(1,Vector3.Zero,Ease(c));
             slide.Duration=TimeSpan.FromMilliseconds(210);
             viewer.StartAnimation(slide);
-            var fade=c.CreateScalarKeyFrameAnimation();
-            fade.Target="Opacity";
-            fade.InsertKeyFrame(0,.52f);
-            fade.InsertKeyFrame(1,1,Ease(c));
-            fade.Duration=TimeSpan.FromMilliseconds(160);
-            viewer.StartAnimation(fade);
         }
         StopCounting();
         if(counters.Count==0||!AppWindow.IsVisible||mini)return;
@@ -340,8 +334,8 @@ internal sealed partial class Shell
             CheckConditions();
             if(data["free"].GetValue<double>()<Math.Max(2,data["forecast"].GetValue<double>()))Notice("Low storage. Free space before starting a batch.");
             var marker=Path.Combine(Home,"last-version.txt");
-            bool updated=!File.Exists(marker)||File.ReadAllText(marker)!="0.4.2";
-            try{File.WriteAllText(marker,"0.4.2");}catch(IOException){}
+            bool updated=!File.Exists(marker)||File.ReadAllText(marker)!="0.4.3";
+            try{File.WriteAllText(marker,"0.4.3");}catch(IOException){}
             if(!hidden){if(Bool("first"))Accounts();else if(updated)Changes();}
         }
         if(S("hold")=="")guardShown=false;
@@ -352,7 +346,7 @@ internal sealed partial class Shell
     }
     void StopEffects(){
         SetThreadExecutionState(0x80000000u);
-        StopCounting();dismiss.Stop();railMotion.Stop();searchMotion.Stop();
+        FinishEntrance();StopCounting();dismiss.Stop();railMotion.Stop();searchMotion.Stop();
         if(!smoke)Clipboard.ContentChanged-=ClipboardChanged;
     }
 }

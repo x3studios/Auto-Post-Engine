@@ -312,7 +312,7 @@ internal sealed partial class Shell
         updateStatus.Text=S("updateText");
         var updateLine=Text(S("updateText"));
         updateStatus=updateLine;
-        var tools=Column(Text("Auto Post Engine   ·   0.4.2",17,true),
+        var tools=Column(Text("Auto Post Engine   ·   0.4.3",17,true),
             Row(Btn("Account setup",Accounts),Btn("Check for updates",()=>Send("check")),Btn("What’s new",Changes)),updateLine);
         if(data["offer"].AsObject().Count>0)tools.Children.Add(Btn("Download and install",async ()=>{
             if(await Ask("Install release?",Text("The verified installer will run when idle. Back up before downgrading."),"Continue"))Send("install");

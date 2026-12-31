@@ -105,7 +105,7 @@ internal sealed partial class Shell
             var item=Locate(root,query)??root;
             item.StartBringIntoView(new BringIntoViewOptions{AnimationDesired=!reduced,VerticalAlignmentRatio=.3});
             if(item is Control control&&control.IsEnabled)control.Focus(FocusState.Keyboard);
-            Reveal(item);
+            if(!entranceTime.IsRunning)Reveal(item);
         });
     }
     string focusItem="";

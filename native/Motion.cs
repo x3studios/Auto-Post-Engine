@@ -49,6 +49,46 @@ internal sealed partial class Shell
         };
         return grid;
     }
+    // One clock keeps the whole page in visual order, including when a
+    // background refresh replaces the panel partway through its entrance.
+    readonly Stopwatch entranceTime=new();
+    readonly System.Collections.Generic.List<(UIElement item,double opacity,double delay)> entrance=new();
+    bool fadeHeading;
+    void FinishEntrance(){
+        if(entranceTime.IsRunning)CompositionTarget.Rendering-=EntranceFrame;
+        entranceTime.Reset();
+        foreach(var row in entrance)row.item.Opacity=row.opacity;
+        entrance.Clear();
+    }
+    void BeginEntrance(StackPanel panel,bool animate,bool newHeading){
+        bool resume=!animate&&entranceTime.IsRunning;
+        double elapsed=resume?entranceTime.Elapsed.TotalMilliseconds:0;
+        FinishEntrance();
+        if(reduced||mini||!AppWindow.IsVisible||(!animate&&!resume))return;
+        if(!resume)fadeHeading=newHeading;
+        if(fadeHeading)entrance.Add((heading,heading.Opacity,0));
+        double delay=fadeHeading?36:0;
+        foreach(var item in panel.Children){
+            if(item.Visibility==Visibility.Collapsed)continue;
+            entrance.Add((item,item.Opacity,delay));
+            // Keep long lists responsive without letting later rows jump ahead.
+            delay+=Math.Min(32,(320-delay)*.25);
+        }
+        entrance.Add((status,status.Opacity,delay));
+        entranceOffset=elapsed;
+        entranceTime.Start();
+        CompositionTarget.Rendering+=EntranceFrame;
+        EntranceFrame(null,null);
+    }
+    double entranceOffset;
+    void EntranceFrame(object sender,object args){
+        double ms=entranceOffset+entranceTime.Elapsed.TotalMilliseconds;
+        foreach(var row in entrance){
+            double t=Math.Clamp((ms-row.delay)/145,0,1);
+            row.item.Opacity=row.opacity*(1-Math.Pow(1-t,3));
+        }
+        if(ms>=entrance[entrance.Count-1].delay+145)FinishEntrance();
+    }
     void Reveal(UIElement item,int delay=0){
         if(reduced)return;
         var c=CompositionTarget.GetCompositorForCurrentThread();

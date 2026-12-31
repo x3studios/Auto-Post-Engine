@@ -210,7 +210,7 @@ internal sealed partial class Shell : Window
                 if(old==null){
                     var args=Environment.GetCommandLineArgs().Skip(1).ToArray();
                     if(args.Length==2)Launch(args);
-                    else if(!hidden&&On("mini")&&!Bool("first")&&File.Exists(Path.Combine(Home,"last-version.txt"))&&File.ReadAllText(Path.Combine(Home,"last-version.txt"))=="0.4.2")Mini();
+                    else if(!hidden&&On("mini")&&!Bool("first")&&File.Exists(Path.Combine(Home,"last-version.txt"))&&File.ReadAllText(Path.Combine(Home,"last-version.txt"))=="0.4.3")Mini();
                 }
                 DesktopState();UpdateChrome(old);
             }
@@ -240,9 +240,15 @@ internal sealed partial class Shell : Window
                 foreach(int index in new[]{1,4,5,6,2,0,3,1}){
                     SetRail(goal==Wide?Narrow:Wide);
                     Go(index);host.UpdateLayout();
+                    if(index==6){
+                        if(entrance.Count<7)throw new Exception("Settings entrance omitted rows");
+                        for(int n=1;n<entrance.Count;n++)
+                            if(entrance[n].delay<entrance[n-1].delay)throw new Exception("Out-of-order page fade");
+                    }
                     await System.Threading.Tasks.Task.Delay(45);
                 }
-                await System.Threading.Tasks.Task.Delay(420);
+                await System.Threading.Tasks.Task.Delay(550);
+                if(entrance.Count!=0||heading.Opacity!=1)throw new Exception("Page fade did not settle");
                 if(workspace.Margin.Left!=goal || ((FrameworkElement)rail.Children[0]).Width!=goal || page!="Queue")throw new Exception("Transition did not settle");
 
                 if(indicators.Count(b=>b.Visibility==Visibility.Visible)!=1 || indicators[2].Visibility!=Visibility.Visible)
@@ -270,7 +276,7 @@ internal sealed partial class Shell : Window
                 if(page!="Calendar"||Locate(host,"Posting window")==null)throw new Exception("Calendar control missing");
                 RunCommand("Windows Hello on launch");nav.UpdateLayout();
                 if(!sections["Windows integration"].IsExpanded)throw new Exception("Settings search failed");
-                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.4.2");
+                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.4.3");
                 Quit();clock.Start();return;
             }
             string keys=page switch{
@@ -299,7 +305,7 @@ internal sealed partial class Shell : Window
         counters.Clear();
         previewUpdates.Clear();localSearch=null;
         var panel=Column();
-        if(heading.Text!=page&&animate)Reveal(heading);
+        bool newHeading=heading.Text!=page;
         heading.Text=page;crumb.Text="";
         panel.HorizontalAlignment=HorizontalAlignment.Stretch;
         panel.Spacing=16;
@@ -316,12 +322,9 @@ internal sealed partial class Shell : Window
             HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
 
         double offset=!animate && host.Children.FirstOrDefault() is ScrollViewer prev?prev.VerticalOffset:0;
+        BeginEntrance(panel,animate,newHeading);
         host.Children.Clear();host.Children.Add(scroll);
         Animate(scroll,animate);
-        if(animate&&!reduced){
-            int delay=0;
-            foreach(var card in panel.Children.Take(5)){Reveal(card,delay);delay+=24;}
-        }
         if(offset>0)scroll.Loaded+=(_,_)=>scroll.ChangeView(null,offset,null,true);
     }
 }
