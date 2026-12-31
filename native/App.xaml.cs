@@ -75,7 +75,7 @@ internal sealed partial class Shell : Window
         chrome=new WindowFrame(this,"Auto Post Engine",theme);
         chrome.Size(1160,810,true);
         chrome.Surface.Children.Add(nav);
-        var body=new Grid{Padding=new Thickness(32,12,32,16),RowSpacing=8};
+        var body=new Grid{Padding=new Thickness(24,12,24,16),RowSpacing=8};
         foreach(var size in new[]{GridLength.Auto,new GridLength(1,GridUnitType.Star),GridLength.Auto})
             body.RowDefinitions.Add(new RowDefinition{Height=size});
         body.Children.Add(info);
@@ -275,7 +275,7 @@ internal sealed partial class Shell : Window
             }
             string keys=page switch{
                 "Queue"=>"queue busy paused edits pins playlists removed",
-                "Calendar"=>"jobs profile", "Settings"=>"tray notify update youtube tiktok options offer versions",
+                "Calendar"=>"jobs profile", "Settings"=>"visibility tray notify update youtube tiktok options offer versions",
                 "Analytics"=>"metrics refreshed events posted failed audience","History"=>"events history holds",
                 "Channels"=>"feeds pending",_=>"jobs feeds accounts history events holds queue busy paused posted failed images active profile"};
             if(old!=null&&page=="Queue")RefreshPreviews(old);
@@ -301,7 +301,6 @@ internal sealed partial class Shell : Window
         var panel=Column();
         if(heading.Text!=page&&animate)Reveal(heading);
         heading.Text=page;crumb.Text="";
-        panel.MaxWidth=1100;
         panel.HorizontalAlignment=HorizontalAlignment.Stretch;
         panel.Spacing=16;
         switch(page){

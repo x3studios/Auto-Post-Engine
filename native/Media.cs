@@ -91,9 +91,9 @@ internal sealed partial class Shell
     int DurationOf(string src)=>data["details"]?[src]?["seconds"]?.GetValue<int>()??0;
     Grid Preview(string src,int width=132){
         var box=new Grid{Width=width,Height=width*9/16,CornerRadius=new CornerRadius(7)};
-        box.Children.Add(new Outline("\uE714"));
         if(Uri.TryCreate(data["images"]?[src]?.ToString(),UriKind.Absolute,out var uri))
             box.Children.Add(new Image{Source=new BitmapImage(uri){DecodePixelWidth=360},Stretch=Stretch.UniformToFill});
+        else if(src.StartsWith("http",StringComparison.OrdinalIgnoreCase))box.Visibility=Visibility.Collapsed;
         int seconds=DurationOf(src);
         if(seconds>0){
             var time=Text(TimeSpan.FromSeconds(seconds).ToString(seconds<3600?@"m\:ss":@"h\:mm\:ss"),12,true);

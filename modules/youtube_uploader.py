@@ -87,7 +87,8 @@ class YouTubeUploader(BrowserSession):
         if self.is_logged_in:
             return True
         try:
-            self.driver.get(self.STUDIO_URL)
+            if not self.account_popup:
+                self.driver.get(self.STUDIO_URL)
         except Exception as e:
             self.last_error = f"Could not open YouTube Studio: {str(e).splitlines()[0][:150]}"
             report(self.last_error)
@@ -102,6 +103,7 @@ class YouTubeUploader(BrowserSession):
         end = time.time() + self.LOGIN_TIMEOUT
         while time.time() < end and not self.cancelled:
             try:
+                self.resume_from_home(self.STUDIO_URL)
                 if self._signed_in():
                     self.is_logged_in = True
                     report("YouTube sign-in complete.")

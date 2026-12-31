@@ -150,7 +150,7 @@ class Bridge(Studio):
             self.plan.change(int(value))
         elif action=='schedule':
             opts=w._job_options()
-            opts.update(profile=args['profile'],visibility=args['visibility'])
+            opts.update(profile=args['profile'],visibility=w.visibility_combo.currentData())
             for key in ('title','description'):
                 if '{title}' not in opts[key]: opts[key]=''
             when=choose_date(dt.datetime.fromisoformat(args['when']),args.get('preset','custom'),int(args.get('start',0)),int(args.get('end',24)))
@@ -175,7 +175,6 @@ class Bridge(Studio):
                 self.notice='Waiting for quiet hours or download restrictions to end.'
                 return
             set_combo_value(w.platform_combo,value)
-            set_combo_value(w.visibility_combo,args['visibility'])
             set_combo_value(w.profile,args['profile'])
             if w.queue_list.count(): w._start_batch()
             else: self.notice='Add a video first.'
@@ -191,7 +190,7 @@ class Bridge(Studio):
             url=channel_url(value)
             if any(f['url']==url for f in w.channels): raise ValueError('Already following.')
             feed=w._new_feed(url)
-            feed.update(mode=args['mode'],hours=int(args['hours']),platform=args['target'],review=True)
+            feed.update(visibility=w.visibility_combo.currentData(),mode=args['mode'],hours=int(args['hours']),platform=args['target'],review=True)
             w.channels.append(feed)
             self.submit('profile:'+url,maintenance.profile,url)
             w._refresh_channels()

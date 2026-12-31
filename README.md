@@ -33,7 +33,7 @@ Under **Settings → Windows integration**, enable the features you want. Window
 1. In **Accounts**, choose a browser and slot. Sign in through the compact provider window and wait for verification. Reopen Accounts whenever needed. The browser profile keeps the session. The app does not ask for your password.
 2. In **Queue**, paste links supported by yt-dlp or select local videos. Hover a local file for a silent preview or choose **Play**. Windows media playback depends on installed codecs.
 3. Select videos with Ctrl or Shift to edit titles, descriptions and hashtags together. Use `{title}` to retain the original title and `{part}` for part labels. A split video gets labels such as Part 1/3. Shorts, TikToks and square or portrait clips up to three minutes stay whole.
-4. Verify the destination, visibility and account. **Process only** is the initial default. Uploads require appropriate permissions to publish the source material.
+4. Verify the destination and account. YouTube defaults to Public. Change it in **Settings → Video defaults** before scheduling or starting a batch. Changing visibility also updates channel rules. **Process only** is the initial default. Uploads require appropriate permissions to publish the source material.
 5. Use **Settings** to sample hashtags from hashtags.txt, edit your theme or enable additional automation controls. Optional clipboard detection looks for HTTPS links and waits for your approval before adding them.
 
 If a job is interrupted, check the posting destination before resuming. The app restores the manual queue for review. Downloads support partial files where the server allows them. Retries apply to downloads. An uncertain publish is held for review to avoid duplicates.

@@ -78,6 +78,7 @@ class BrowserSession:
     PROFILE = "default"
 
     def __init__(self, browser_type="auto"):
+        self.account_popup = False
         self.slot = "default"
         self.driver = None
         self.browser_type = browser_type if browser_type in BROWSER_NAMES else "auto"
@@ -104,6 +105,7 @@ class BrowserSession:
             self.browser_type = browser_type
 
     def close(self):
+        self.account_popup = False
         self.is_logged_in = False
         if self.driver:
             try:
@@ -150,7 +152,10 @@ class BrowserSession:
         if popup is not None:
             x, y, width, height = map(int, popup)
             # Only the provider owns the form and authentication redirects.
-            url = {"youtube": "https://studio.youtube.com", "tiktok": "https://www.tiktok.com/upload"}[self.PROFILE]
+            url = {
+                "youtube": "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fstudio.youtube.com%2F",
+                "tiktok": "https://www.tiktok.com/login?redirect_url=https%3A%2F%2Fwww.tiktok.com%2Fupload",
+            }[self.PROFILE]
             opts.add_argument(f"--app={url}")
             opts.add_argument(f"--window-size={width},{height}")
             opts.add_argument(f"--window-position={x},{y}")
@@ -159,7 +164,27 @@ class BrowserSession:
         opts.add_argument("--disable-notifications")
         opts.add_argument("--no-first-run")
         opts.add_argument("--no-default-browser-check")
-        return webdriver.Edge(options=opts) if name == "edge" else webdriver.Chrome(options=opts)
+        driver = webdriver.Edge(options=opts) if name == "edge" else webdriver.Chrome(options=opts)
+        if popup is not None:
+            try:
+                if driver.current_url in ("about:blank", "data:,", "chrome://newtab/", "edge://newtab/"):
+                    driver.get(url)
+            except Exception:
+                driver.quit()
+                raise
+        return driver
+
+    def resume_from_home(self, destination):
+        """Some provider flows finish on the home page instead of the requested return URL."""
+        if not self.account_popup:
+            return
+        from urllib.parse import urlsplit
+        current = urlsplit(self.driver.current_url)
+        hosts = {"youtube": ("www.youtube.com", "youtube.com"),
+                 "tiktok": ("www.tiktok.com", "tiktok.com")}
+        if current.hostname in hosts[self.PROFILE] and current.path in ("", "/", "/foryou"):
+            self.account_popup = False
+            self.driver.get(destination)
 
     def start(self, progress_callback=None, *, popup=None):
         """Start a browser. Returns True on success."""
@@ -182,6 +207,7 @@ class BrowserSession:
             try:
                 driver = self._launch(name) if popup is None else self._launch(name, popup)
                 if driver:
+                    self.account_popup = popup is not None
                     self.driver = driver
                     self.browser_type = name
                     return True

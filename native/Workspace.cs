@@ -12,11 +12,11 @@ namespace Studio;
 internal sealed partial class Shell
 {
     static Expander Fold(string title,string glyph,FrameworkElement content,string caption=""){
-        var label=Column(Text(title,14,true));label.Spacing=4;
+        var label=Column(Text(title,14,true));label.Spacing=4;label.VerticalAlignment=VerticalAlignment.Center;
         if(caption!="")label.Children.Add(Text(caption,12));
         var header=Split(new Outline(glyph),label);
         header.ColumnDefinitions[0].Width=GridLength.Auto;
-        header.MinHeight=caption==""?44:64;
+        header.MinHeight=caption==""?44:60;
         header.Margin=new Thickness(8,4,8,4);
         return new Expander{Header=header,Content=content,CornerRadius=new CornerRadius(12),
             HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
@@ -68,13 +68,13 @@ internal sealed partial class Shell
     static readonly string[][] keywords={
         new[]{"Appearance","Accent colour","Dashboard cards"},
         new[]{"Daily limits","Close to system tray","Batch notifications","Automatic update checks"},
-        new[]{"Advanced mode","Stay awake during jobs","Launch at sign-in","Random hashtags per video","Original hashtags","Processing"},
+        new[]{"YouTube visibility","Advanced mode","Stay awake during jobs","Launch at sign-in","Random hashtags per video","Original hashtags","Processing"},
         new[]{"Start in mini mode","Show window with Ctrl+Alt+P","Add videos from File Explorer","Efficiency mode when hidden and idle","Windows Hello on launch"},
         new[]{"Import preset","Export preset","Automation","Backup","Diagnostics","Clean old files","Repair files","Rollback","Storage"},
         new[]{"Account setup","Check for updates","Exit app","Uninstall"}
     };
     static readonly Dictionary<string,int> targets=new(){
-        ["Paste a video link"]=1,["Destination"]=1,["YouTube visibility"]=1,["Account slot"]=1,
+        ["Paste a video link"]=1,["Destination"]=1,["Account slot"]=1,
         ["Follow a channel"]=2,["Review inbox"]=2,["Check every (hours)"]=2,
         ["Posting window"]=3,["Random delay (minutes)"]=3,["Local time"]=3,["Schedule post"]=3
     };

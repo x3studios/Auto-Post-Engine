@@ -53,7 +53,8 @@ class TikTokUploader(BrowserSession):
         if self.is_logged_in:
             return True
         try:
-            self.driver.get(self.LOGIN_URL)
+            if not self.account_popup:
+                self.driver.get(self.LOGIN_URL)
         except Exception as e:
             self.last_error = f"Could not open TikTok: {str(e).splitlines()[0][:150]}"
             report(0, self.last_error)
@@ -68,6 +69,7 @@ class TikTokUploader(BrowserSession):
         end = time.time() + self.LOGIN_TIMEOUT
         while time.time() < end and not self.cancelled:
             try:
+                self.resume_from_home(self.LOGIN_URL)
                 if self._on_upload_page():
                     self.is_logged_in = True
                     report(0, "TikTok sign-in complete.")

@@ -304,9 +304,19 @@ class Studio:
             self.notice='Saved '+m.export(rows,**args)
             if os.name=='nt' and not self.smoke: os.startfile(str(self.base))
             return True
+        if action=='visibility':
+            if w._busy or self.session:
+                self.notice='Finish the current task before changing visibility.'
+            elif value in ('public','private','unlisted'):
+                set_combo_value(w.visibility_combo,value)
+                for feed in w.channels:
+                    feed['visibility']=value
+                w._save_config()
+                self.notice='YouTube visibility saved.'
+            return True
         if action=='queuePrefs':
             if not w._busy:
-                for key,control in [('profile',w.profile),('target',w.platform_combo),('visibility',w.visibility_combo)]:
+                for key,control in [('profile',w.profile),('target',w.platform_combo)]:
                     set_combo_value(control,args[key])
                 w._save_config()
             return True
@@ -341,9 +351,9 @@ class Studio:
             if action=='login':
                 self.session=[value,args['profile'],args['browser']]
                 self.submit('login',login,getattr(w,value),args['profile'],args['browser'],args.get('popup'))
-                self.notice='Complete sign-in in your browser.'
+                self.notice='Complete sign-in in the small window.'
             elif action=='setup':
-                for k,control in [('browser',w.browser_combo),('profile',w.profile),('target',w.platform_combo),('visibility',w.visibility_combo)]:
+                for k,control in [('browser',w.browser_combo),('profile',w.profile),('target',w.platform_combo)]:
                     set_combo_value(control,args[k])
                 w.setup_complete=True
                 w._save_config()

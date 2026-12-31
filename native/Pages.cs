@@ -39,7 +39,7 @@ internal sealed partial class Shell
         return grid;
     }
     static Button Btn(string text,Action click,bool primary=false){
-        var b=new Button{Content=text,MinWidth=44,MinHeight=44,CornerRadius=new CornerRadius(8),VerticalAlignment=VerticalAlignment.Bottom};
+        var b=new Button{Content=text,Padding=new Thickness(10,4,10,4),HorizontalAlignment=HorizontalAlignment.Left,MinWidth=44,MinHeight=44,CornerRadius=new CornerRadius(8),VerticalAlignment=VerticalAlignment.Bottom};
         if(primary)b.Style=StyleFor("AccentButtonStyle");
         b.Click+=(_,_)=>click();return b;
     }
@@ -59,7 +59,7 @@ internal sealed partial class Shell
         var number=Accent(value,28);
         Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(number,FontNumeralAlignment.Tabular);
         if(int.TryParse(value,out int goal))counters[title]=(number,goal);
-        return Tile(Column(Row(new Outline(glyph),Text(title,13)),number));
+        return Tile(Column(Text(title,13),number));
     }
     TextBlock liveMessage;
     ProgressBar liveProgress;
@@ -122,19 +122,19 @@ internal sealed partial class Shell
     void QueuePage(StackPanel panel){
         var input=new TextBox{PlaceholderText="Paste a video link",Text=draft};
         input.TextChanged+=(_,_)=>draft=input.Text;
-        var profile=Profile();var visibility=VisibilityPick();
+        var profile=Profile();
         var destination=Pick("Destination",Label(S("target")),"Process only","YouTube","TikTok","YouTube + TikTok");
-        var options=Adaptive(destination,profile,visibility);
-        foreach(var item in new[]{destination,profile,visibility})item.IsEnabled=!Bool("busy");
-        foreach(var choice in new[]{destination,profile,visibility})choice.SelectionChanged+=(_,_)=>{
-            if(destination.SelectedIndex>=0&&profile.SelectedIndex>=0&&visibility.SelectedIndex>=0)
+        var options=Adaptive(destination,profile);
+        foreach(var item in new[]{destination,profile})item.IsEnabled=!Bool("busy");
+        foreach(var choice in new[]{destination,profile})choice.SelectionChanged+=(_,_)=>{
+            if(destination.SelectedIndex>=0&&profile.SelectedIndex>=0)
                 Send("queuePrefs","",new{target=new[]{"none","youtube","tiktok","both"}[destination.SelectedIndex],
-                    profile=Value(profile),visibility=Value(visibility)});
+                    profile=Value(profile),visibility=S("visibility")});
         };
         var actions=Bool("busy")?Row(Btn(Bool("paused")?"Resume":"Pause",()=>Send("pause"),true),
             Btn("Stop",()=>Send("stop")),Btn("View activity",async ()=>await Ask("Activity",Text(S("activity")),"","Close"))):
             Row(Btn("Start batch",()=>Send("run",new[]{"none","youtube","tiktok","both"}[destination.SelectedIndex],
-                new{profile=Value(profile),visibility=Value(visibility)}),true),
+                new{profile=Value(profile),visibility=S("visibility")}),true),
                 Btn("Video & post options",Video));
         panel.Children.Add(Tile(Column(input,Row(Btn("Add link",()=>{Send("add",input.Text);input.Text="";}),
             Btn("Choose files…",Files)),options,actions)));
@@ -205,8 +205,6 @@ internal sealed partial class Shell
         var time=new TimePicker{Header="Local time",ClockIdentifier="24HourClock",Time=DateTime.Now.AddHours(1).TimeOfDay};
         var jitter=Pick("Random delay (minutes)","0","0","10","30","60","120","240");
         var target=Pick("Publish to","YouTube","YouTube","TikTok");
-        var visibility=VisibilityPick();
-        visibility.SelectedIndex=0;
         var profile=Profile();
         var preset=Pick("Posting window","Custom","Custom","Weekdays","Weekends","Evenings","Random");
         var start=Number("Start hour",9);var end=Number("End hour",18,1,24);
@@ -214,10 +212,10 @@ internal sealed partial class Shell
             if(day.Date==null || string.IsNullOrWhiteSpace(source.Text)){Notice("Choose a date and video.");return;}
             var when=day.Date.Value.Date.Add(time.Time);
             week=when.Date;
-            Send("schedule",source.Text,new{target=Value(target),profile=Value(profile),visibility=Value(visibility),
+            Send("schedule",source.Text,new{target=Value(target),profile=Value(profile),visibility=S("visibility"),
                 jitter=Value(jitter),preset=Value(preset),start=Num(start),end=Num(end),when=when.ToString("yyyy-MM-ddTHH:mm",System.Globalization.CultureInfo.InvariantCulture)});
         },true);
-        panel.Children.Add(Tile(Column(source,Adaptive(day,time,jitter),Adaptive(target,profile,visibility),Adaptive(preset,start,end),
+        panel.Children.Add(Tile(Column(source,Adaptive(day,time,jitter),Adaptive(target,profile),Adaptive(preset,start,end),
             Text("Custom uses the time above. Other presets select a random time on the first matching day. Evenings use 18:00–22:00.",13),
             Accent("Suggested hours   ·   "+string.Join("    ",Items("highlights").Select(v=>v.ToString()))),
             Text("One whole video. A random delay adds up to the selected minutes. Keep the app running. Overdue posts wait for an available slot.",13),add)));
@@ -261,7 +259,8 @@ internal sealed partial class Shell
             control.MinHeight=56;reset.VerticalAlignment=VerticalAlignment.Bottom;
             var line=Split(control,reset);line.ColumnDefinitions[1].Width=GridLength.Auto;return line;
         }
-        var search=localSearch=new TextBox{MinHeight=44,PlaceholderText="Find a setting",CornerRadius=new CornerRadius(8)};
+        var search=localSearch=new TextBox{MaxWidth=320,HorizontalAlignment=HorizontalAlignment.Left,VerticalContentAlignment=VerticalAlignment.Center,MinHeight=36,PlaceholderText="Find a setting",CornerRadius=new CornerRadius(8)};
+        panel.SizeChanged+=(_,e)=>search.Width=Math.Min(320,e.NewSize.Width);
         panel.Children.Add(search);
         search.TextChanged+=(_,_)=>{
             foreach(var pair in sections)pair.Value.Visibility=(pair.Key+" "+pair.Value.Tag).Contains(search.Text,StringComparison.OrdinalIgnoreCase)?Visibility.Visible:Visibility.Collapsed;
@@ -289,7 +288,14 @@ internal sealed partial class Shell
         var advanced=Toggle("Advanced mode",Option("advanced"));var awake=Toggle("Stay awake during jobs",Option("awake"));
         var tags=Number("Random hashtags per video",data["options"]["randomTags"].GetValue<int>(),0,20);
         var original=Toggle("Original hashtags",Option("originalTags"));
-        Section(panel,2,"\uE714","Advanced mode, sleep, startup and hashtags",Column(Adaptive(Reset(advanced,()=>advanced.IsOn=false),Reset(awake,()=>awake.IsOn=false)),Reset(startup,()=>startup.IsOn=false),Adaptive(Reset(original,()=>original.IsOn=true),Reset(tags,()=>tags.Value=0)),
+        var visibility=VisibilityPick();
+        visibility.Width=192;visibility.HorizontalAlignment=HorizontalAlignment.Left;
+        visibility.IsEnabled=!Bool("busy");
+        visibility.SelectionChanged+=(_,_)=>{
+            if(visibility.SelectedIndex>=0&&Value(visibility)!=S("visibility"))
+                Send("visibility",Value(visibility));
+        };
+        Section(panel,2,"\uE714","YouTube visibility, startup and hashtags",Column(visibility,Text("Applies to new batches, scheduled posts and all channel rules. Existing schedules keep their visibility.",13),Adaptive(Reset(advanced,()=>advanced.IsOn=false),Reset(awake,()=>awake.IsOn=false)),Reset(startup,()=>startup.IsOn=false),Adaptive(Reset(original,()=>original.IsOn=true),Reset(tags,()=>tags.Value=0)),
             Row(Btn("Apply",()=>Send("options","",new{advanced=advanced.IsOn,awake=awake.IsOn,randomTags=Num(tags),originalTags=original.IsOn}),true),
             Btn("Edit hashtags.txt",()=>Send("hashtags")),Btn("Processing",Video))));
         Section(panel,3,"\uE7F8","Explorer, Windows Hello, mini mode and shortcuts",Integration());

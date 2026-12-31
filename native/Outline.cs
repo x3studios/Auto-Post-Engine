@@ -11,7 +11,7 @@ internal sealed class Outline : ContentControl
 {
     public string Glyph {get; private set;}
     public Outline(string key){
-        Width=Height=24;
+        Width=Height=24;UseLayoutRounding=true;
         IsTabStop=false;
         IsHitTestVisible=false;
         VerticalAlignment=VerticalAlignment.Center;
@@ -51,7 +51,7 @@ internal sealed class Outline : ContentControl
             "\uE72B"=>"M11 5L4 12L11 19 M4 12H21",
             _=>"M4 12L10 18L20 6"
         };
-        var path=(Path)XamlReader.Load("<Path xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Width='24' Height='24' Stretch='None' StrokeThickness='1.5' StrokeLineJoin='Round' StrokeStartLineCap='Round' StrokeEndLineCap='Round' Data='"+data+"'/>");
+        var path=(Path)XamlReader.Load("<Path xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Width='24' Height='24' Stretch='None' StrokeThickness='1.25' StrokeLineJoin='Round' StrokeStartLineCap='Round' StrokeEndLineCap='Round' Data='"+data+"'/>");
         path.SetBinding(Shape.StrokeProperty,new Binding{Source=this,Path=new PropertyPath("Foreground")});
         Content=path;
     }

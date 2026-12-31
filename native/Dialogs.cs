@@ -60,17 +60,16 @@ internal sealed partial class Shell
     static int Num(NumberBox box)=>double.IsFinite(box.Value)?(int)Math.Clamp(box.Value,box.Minimum,box.Maximum):(int)box.Minimum;
     static TextBox Input(string header,string value="")=>new(){Header=header,Text=value,TextWrapping=TextWrapping.Wrap};
     static Border Empty(string icon,string title,string detail)=>Tile(Column(
-        new Outline(icon),Text(title,17,true),Text(detail,13)));
+        Text(title,15,true),Text(detail,13)));
     async void Accounts(){
         if(data==null||Bool("busy")||dialog){Notice("Finish the active batch before changing accounts.");return;}
         var browser=Pick("Browser",S("browser"),"Auto","Edge","Chrome","Brave");
         var profile=Profile();var target=Pick("Default destination",Label(S("target")),"Process only","YouTube","TikTok","YouTube + TikTok");
-        var visibility=VisibilityPick();
-        var feedback=Text("Choose an account slot, then sign in directly with each provider in a small window. Both accounts are optional.");
+        var feedback=Text("Choose a service to sign in. The window closes automatically after verification.");
         var controls=Column(feedback,Split(browser,profile));
         var buttons=Row();
         foreach(string service in new[]{"youtube","tiktok"}){
-            buttons.Children.Add(Btn(service=="youtube"?"Sign in with Google":"Sign in to TikTok",()=>{
+            buttons.Children.Add(Btn(service=="youtube"?"YouTube · Google":"TikTok",()=>{
                 var area=Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id,Microsoft.UI.Windowing.DisplayAreaFallback.Primary).WorkArea;
                 var pos=AppWindow.Position;
                 var size=AppWindow.Size;
@@ -94,11 +93,11 @@ internal sealed partial class Shell
         };
         timer.Start();
         controls.Children.Add(buttons);controls.Children.Add(cancel);controls.Children.Add(statusLine);
-        controls.Children.Add(Split(target,visibility));
+        controls.Children.Add(target);
         controls.Children.Add(Text("Start with Queue for individual videos or Channels for recurring checks. Review posts in Calendar before leaving the app in the tray.",13));
         bool save=await Ask("Connect accounts",controls,"Save preferences","Later");
         timer.Stop();
-        if(save)Send("setup","",new{profile=Value(profile),browser=Value(browser),visibility=Value(visibility),
+        if(save)Send("setup","",new{profile=Value(profile),browser=Value(browser),visibility=S("visibility"),
             target=new[]{"none","youtube","tiktok","both"}[target.SelectedIndex]});
     }
     async void Changes(){
@@ -186,13 +185,13 @@ internal sealed partial class Shell
         var review=Toggle("Review first",V("review").Equals("true",StringComparison.OrdinalIgnoreCase));
         var hours=Number("Interval · hours",double.Parse(V("hours")),1,720);
         var target=Pick("Destination",Label(V("platform")),"Process only","YouTube","TikTok","YouTube + TikTok");
-        var profile=Pick("Account",V("profile"),"Default","2","3","4","5");var visibility=Pick("YouTube visibility",V("visibility"),"Private","Unlisted","Public");
+        var profile=Pick("Account",V("profile"),"Default","2","3","4","5");
         var include=Input("Include words",V("include"));var exclude=Input("Exclude words",V("exclude"));
         var mode=Pick("Selection",V("mode"),"Newest","Random");var daily=Pick("Daily limit · 0 is unlimited",V("daily"),"0","1","2","4","8");
         var length=Pick("Length",V("length"),"All","Short","Long");var window=Pick("Check hours",V("window"),"Any","6-12","12-18","18-23");
         if(await Ask("Channel rules",Column(Text(feed["url"].ToString()),review,Text("Disabling review permits automatic posting on this schedule."),Split(target,profile),
-            Split(visibility,hours),Split(mode,daily),Split(length,window),include,exclude)))
-            Send("rule",feed["url"].ToString(),new{hours=Num(hours),review=review.IsOn,profile=Value(profile),visibility=Value(visibility),
+            hours,Split(mode,daily),Split(length,window),include,exclude)))
+            Send("rule",feed["url"].ToString(),new{hours=Num(hours),review=review.IsOn,profile=Value(profile),
                 platform=new[]{"none","youtube","tiktok","both"}[target.SelectedIndex],mode=Value(mode),daily=int.Parse(Value(daily)),length=Value(length),
                 window=Value(window),include=include.Text,exclude=exclude.Text});
     }
