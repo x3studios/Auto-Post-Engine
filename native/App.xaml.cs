@@ -228,7 +228,7 @@ internal sealed partial class Shell : Window
                 "Queue"=>"queue images busy paused target visibility profile edits",
                 "Calendar"=>"jobs profile", "Settings"=>"tray notify update youtube tiktok options offer versions",
                 "Analytics"=>"metrics refreshed events posted failed audience","History"=>"events history holds",
-                "Channels"=>"feeds pending",_=>"jobs feeds accounts history events holds queue busy paused posted failed percent"};
+                "Channels"=>"feeds pending",_=>"jobs feeds accounts history events holds queue busy paused posted failed"};
             if(old==null || keys.Split(' ').Any(k=>!JsonNode.DeepEquals(old[k],data[k])))Render(old==null);
         }catch(IOException){}
     }
@@ -243,6 +243,7 @@ internal sealed partial class Shell : Window
         panel.Unloaded+=(_,_)=>story.Stop();
     }
     void Render(bool animate){
+        liveProgress=null;liveMessage=null;
         counters.Clear();
         var panel=Column(Text(page,28,true));
         panel.MaxWidth=1100;

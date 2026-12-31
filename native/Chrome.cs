@@ -230,6 +230,10 @@ internal sealed partial class Shell
         updateStatus.Text=S("updateText");
         RefreshMini();
         int n=(int)miniProgress.Value;
+        if(liveProgress!=null){
+            if(liveProgress.Value!=n)liveProgress.Value=n;
+            if(liveMessage.Text!=S("status"))liveMessage.Text=S("status");
+        }
         SetThreadExecutionState(Bool("busy")&&Option("awake")?0x80000001u:0x80000000u);
         TaskProgress(Bool("busy"),n);
         if(old!=null && data["free"].GetValue<double>()<Math.Max(2,data["forecast"].GetValue<double>()) &&

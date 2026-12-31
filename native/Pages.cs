@@ -60,6 +60,8 @@ internal sealed partial class Shell
         if(int.TryParse(value,out int goal))counters[title]=(number,goal);
         return Tile(Column(Row(new FontIcon{Glyph=glyph,FontSize=15},Text(title,13)),number));
     }
+    TextBlock liveMessage;
+    ProgressBar liveProgress;
     void Dashboard(StackPanel panel){
         var due=Items("jobs").Where(j=>j["state"].ToString()=="Pending").ToList();
         var action=Column(Accent(DateTime.Now.ToString("dddd, d MMMM")),
@@ -67,7 +69,11 @@ internal sealed partial class Shell
             Row(Btn(Bool("busy")?"View queue":"Add videos",()=>Go(1),true),
                 Btn("Plan a post",()=>Go(3)),Btn("Account setup",Accounts)));
         panel.Children.Add(Tile(action));
-        if(Bool("busy"))panel.Children.Add(Tile(Column(Text(S("status")),new ProgressBar{Maximum=100,Value=int.TryParse(S("percent").TrimEnd('%'),out int pct)?pct:0})));
+        if(Bool("busy")){
+            liveMessage=Text(S("status"));liveMessage.MaxLines=2;
+            liveProgress=new ProgressBar{Maximum=100,Value=miniProgress.Value};
+            panel.Children.Add(Tile(Column(liveMessage,liveProgress)));
+        }
         panel.Children.Add(Split(Metric("Posted videos",S("posted"),"\uE73E"),
             Metric("Failed batches",S("failed"),"\uE7BA"),Metric("In queue",Items("queue").Count.ToString(),"\uE8FD"),
             Metric("Scheduled",due.Count.ToString(),"\uE787")));
