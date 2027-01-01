@@ -8,6 +8,7 @@ import os
 import time
 
 from selenium.webdriver.common.by import By
+from selenium.common.exceptions import InvalidSessionIdException, NoSuchWindowException, WebDriverException
 from selenium.webdriver.common.keys import Keys
 
 from modules.browser import BrowserSession, SELENIUM_AVAILABLE
@@ -26,7 +27,7 @@ POST_SELECTORS = [
 
 class TikTokUploader(BrowserSession):
     PROFILE = "tiktok"
-    LOGIN_URL = "https://www.tiktok.com/upload"
+    UPLOAD_URL = "https://www.tiktok.com/upload"
     LOGIN_TIMEOUT = 240  # seconds to wait for manual sign-in
 
     def __init__(self, browser_type="auto"):
@@ -37,11 +38,24 @@ class TikTokUploader(BrowserSession):
     def _on_upload_page(self):
         from urllib.parse import urlsplit
         url = urlsplit(self.driver.current_url or "")
-        if url.hostname not in ("www.tiktok.com", "tiktok.com") or "/login" in url.path:
+        if (url.scheme != "https" or url.hostname not in ("www.tiktok.com", "tiktok.com")
+                or url.path.rstrip("/") not in ("/upload", "/creator-center/upload", "/tiktokstudio/upload")):
             return False
-        if any(self.driver.find_elements(By.CSS_SELECTOR, s) for s in
-               ("input[type='file']",) + tuple(CAPTION_SELECTORS)):
+        def ready():
+            return any(self.driver.find_elements(By.CSS_SELECTOR, selector)
+                       for selector in ("input[type='file']", *CAPTION_SELECTORS))
+        if ready():
             return True
+        for frame in self.driver.find_elements(By.CSS_SELECTOR, "iframe[src*='upload']"):
+            src = urlsplit(frame.get_attribute("src") or "")
+            if src.scheme != "https" or src.hostname not in ("www.tiktok.com","tiktok.com"):
+                continue
+            try:
+                self.driver.switch_to.frame(frame)
+                if ready():
+                    return True
+            finally:
+                self.driver.switch_to.default_content()
         return False
 
     def ensure_logged_in(self, progress_callback=None):
@@ -54,27 +68,31 @@ class TikTokUploader(BrowserSession):
             return True
         try:
             if not self.account_popup:
-                self.driver.get(self.LOGIN_URL)
+                self.driver.get(self.UPLOAD_URL)
         except Exception as e:
             self.last_error = f"Could not open TikTok: {str(e).splitlines()[0][:150]}"
             report(0, self.last_error)
             return False
 
-        self.sleep(2.5)
-        if self._on_upload_page():
-            self.is_logged_in = True
-            return True
 
         report(0, "TikTok sign-in needed. Sign in inside the browser window...")
         end = time.time() + self.LOGIN_TIMEOUT
         while time.time() < end and not self.cancelled:
             try:
-                self.resume_from_home(self.LOGIN_URL)
+                handles = self.driver.window_handles
+                if not handles:
+                    self.last_error = "Sign-in window closed."
+                    return False
+                self.resume_from_home(self.UPLOAD_URL)
                 if self._on_upload_page():
                     self.is_logged_in = True
                     report(0, "TikTok sign-in complete.")
                     return True
-            except Exception:
+            except (InvalidSessionIdException, NoSuchWindowException):
+                self.last_error = "Sign-in window closed."
+                return False
+            except WebDriverException:
+                # Navigation can briefly invalidate the current document.
                 pass
             time.sleep(1.5)
         if self.cancelled:
@@ -113,7 +131,7 @@ class TikTokUploader(BrowserSession):
 
         try:
             report(15, "Opening TikTok upload page...")
-            self.driver.get(self.LOGIN_URL)
+            self.driver.get(self.UPLOAD_URL)
             if not self.wait_for_any(["input[type='file']"], timeout=25):
                 # Try inside iframes
                 for iframe in self.driver.find_elements(By.TAG_NAME, "iframe"):

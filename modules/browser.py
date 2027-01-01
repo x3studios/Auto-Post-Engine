@@ -154,7 +154,7 @@ class BrowserSession:
             # Only the provider owns the form and authentication redirects.
             url = {
                 "youtube": "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fstudio.youtube.com%2F",
-                "tiktok": "https://www.tiktok.com/login/phone-or-email/email-username?redirect_url=https%3A%2F%2Fwww.tiktok.com%2Fupload",
+                "tiktok": "https://www.tiktok.com/login",
             }[self.PROFILE]
             opts.add_argument(f"--app={url}")
             opts.add_argument(f"--window-size={width},{height}")
@@ -182,7 +182,10 @@ class BrowserSession:
         current = urlsplit(self.driver.current_url)
         hosts = {"youtube": ("www.youtube.com", "youtube.com"),
                  "tiktok": ("www.tiktok.com", "tiktok.com")}
-        if current.hostname in hosts[self.PROFILE] and current.path in ("", "/", "/foryou"):
+        home = current.path.rstrip("/") in ("", "/foryou")
+        if self.PROFILE == "tiktok":
+            home = home or current.path.rstrip("/") == "/following"
+        if current.scheme == "https" and current.hostname in hosts[self.PROFILE] and home:
             self.account_popup = False
             self.driver.get(destination)
 

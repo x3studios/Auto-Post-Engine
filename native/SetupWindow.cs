@@ -214,7 +214,7 @@ internal sealed partial class SetupWindow:Window
             if(resume.IsSet){resume.Reset();pause.Content="Resume";heading.Text="Installation paused";}
             else{resume.Set();pause.Content="Pause";heading.Text="Installing Auto Post Engine";}
         };
-        cancel.Click+=(_,_)=>{if(active)Cancel();else Close();};
+        cancel.Click+=(_,_)=>{if(active&&!done)Cancel();else Close();};
         AppWindow.Closing+=(_,e)=>{if(active&&!done){e.Cancel=true;Cancel();}};
         start.Click+=async(_,_)=>await Run();
         frame.Root.Loaded+=async(_,_)=>{
@@ -291,10 +291,20 @@ internal sealed partial class SetupWindow:Window
             hint.Text=launch.IsOn?"Choose Finish to open Auto Post Engine.":"Choose Finish to close setup.";
             stage.Text="Setup complete";
             heading.Text="Ready to go";
+            if(!Silent||Test){
+                cancel.Content="Finish";
+                cancel.Style=WindowFrame.Style("AccentButtonStyle");
+                cancel.Background=new SolidColorBrush(Windows.UI.Color.FromArgb(255,0,103,192));
+                cancel.Foreground=new SolidColorBrush(Microsoft.UI.Colors.White);
+                cancel.IsEnabled=true;
+                done=true;
+                frame.Root.UpdateLayout();
+                if(Test && (cancel.ActualWidth<=0 || cancel.Background is not SolidColorBrush brush || brush.Color.B!=192))
+                    throw new InvalidOperationException("Finish button did not render in blue.");
+            }
             if(!Silent){
                 if(!launch.IsOn)File.WriteAllText(Path.Combine(Work,"skip-launch"),"");
-                cancel.Content="Finish";cancel.IsEnabled=true;done=true;
-                cancel.Click+=(_,_)=>Close();
+                cancel.Focus(FocusState.Programmatic);
                 return;
             }
             await Task.Delay(420);
