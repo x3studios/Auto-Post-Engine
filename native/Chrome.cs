@@ -337,8 +337,8 @@ internal sealed partial class Shell
             CheckConditions();
             if(data["free"].GetValue<double>()<Math.Max(2,data["forecast"].GetValue<double>()))Notice("Low storage. Free space before starting a batch.");
             var marker=Path.Combine(Home,"last-version.txt");
-            bool updated=!File.Exists(marker)||File.ReadAllText(marker)!="0.6.1";
-            try{File.WriteAllText(marker,"0.6.1");}catch(IOException){}
+            bool updated=!File.Exists(marker)||File.ReadAllText(marker)!="0.6.2";
+            try{File.WriteAllText(marker,"0.6.2");}catch(IOException){}
             if(!hidden){if(Bool("first")||updated)DispatcherQueue.TryEnqueue(async ()=>{
                 await System.Threading.Tasks.Task.Delay(reduced?0:480);
                 if(!quitting&&!dialog&&AppWindow.IsVisible){if(Bool("first"))Accounts();else Changes();}

@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![Version](https://img.shields.io/badge/version-v0.6.0-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-v0.6.2-blue?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64-0078D4?style=for-the-badge&logo=windows11&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 
@@ -17,6 +17,10 @@
 Download [Setup.exe](../../releases/latest/download/Setup.exe) for x64 Windows 10 version 2004 or newer. Setup includes the desktop runtimes, FFmpeg and FFprobe. You can run it offline, pause extraction and choose a dedicated installation folder. The progress bars show overall progress and the current component. Transfer speed refers to reading the offline bundle. Choose whether to create a shortcut, launch at sign-in and start in Advanced mode. Startup and Advanced are off on a fresh installation.
 
 Use Setup.exe for manual installation. The built-in updater uses Update.exe and reuse.json when both installed media tools match the new release. A mismatch triggers a full download. GitHub also generates two source archives. For a checksum comparison, run `Get-FileHash .\Setup.exe` in PowerShell and compare with the Setup.exe entry in SHA256SUMS.txt.
+
+## v0.6.2
+
+Settings groups use compact, aligned controls with a stacked layout for narrow windows. Search accepts words in any order. The TikTok popup opens the main login page, and the installer ends with a blue Finish button.
 
 ## v0.6.0
 

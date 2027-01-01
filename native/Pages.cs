@@ -302,88 +302,154 @@ internal sealed partial class Shell
             panel.Children.Add(tile);
         }
     }
-    FrameworkElement Reset(FrameworkElement control,Action restore){
-        var reset=WindowFrame.IconButton("\uE777","Reset to default",restore);
-        if(control is ToggleSwitch toggle){
-            var title=toggle.Header.ToString();
-            toggle.Header=null;toggle.Tag=title;
-            toggle.MinWidth=0;
-            toggle.OnContent=toggle.OffContent="";
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle,title);
-            var row=Split(Text(title),toggle,reset);
-            row.ColumnDefinitions[1].Width=row.ColumnDefinitions[2].Width=GridLength.Auto;
-            row.MinHeight=48;
-            return row;
+    // Use one label column and one compact editor column throughout Settings.
+    static Grid SettingRow(string title,FrameworkElement editor,string detail="",Action restore=null){
+        var labels=Column(Text(title));
+        labels.VerticalAlignment=VerticalAlignment.Center;
+        labels.Spacing=3;
+        if(detail!="")labels.Children.Add(Text(detail,13));
+        editor.VerticalAlignment=VerticalAlignment.Center;
+        var actions=Row(editor);
+        actions.VerticalAlignment=VerticalAlignment.Center;
+        actions.HorizontalAlignment=HorizontalAlignment.Right;
+        if(restore!=null){
+            var reset=WindowFrame.IconButton("\uE777","Reset "+title.ToLowerInvariant()+" to default",restore);
+            actions.Children.Add(reset);
         }
-        control.MinHeight=56;reset.VerticalAlignment=VerticalAlignment.Bottom;
-        var line=Split(control,reset);line.ColumnDefinitions[1].Width=GridLength.Auto;return line;
+        var row=Split(labels,actions);
+        row.MinHeight=52;
+        row.Padding=new Thickness(0,6,0,6);
+        row.RowSpacing=6;
+        row.ColumnDefinitions[1].Width=GridLength.Auto;
+        row.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        row.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        row.SizeChanged+=(_,e)=>{
+            bool stack=e.NewSize.Width<440 && editor is not ToggleSwitch;
+            if(stack==(Grid.GetRow(actions)==1))return;
+            Grid.SetColumnSpan(labels,stack?2:1);
+            Grid.SetColumn(actions,stack?0:1);
+            Grid.SetColumnSpan(actions,stack?2:1);
+            Grid.SetRow(actions,stack?1:0);
+            actions.HorizontalAlignment=stack?HorizontalAlignment.Left:HorizontalAlignment.Right;
+        };
+        return row;
+    }
+    static Grid EditorRow(Control control,Action restore=null,string detail=""){
+        string title;
+        switch(control){
+            case ToggleSwitch toggle:
+                title=toggle.Header.ToString();toggle.Header=null;
+                toggle.MinWidth=0;toggle.OnContent=toggle.OffContent="";
+                break;
+            case NumberBox number:
+                title=number.Header.ToString();number.Header=null;number.Width=144;
+                break;
+            case ComboBox pick:
+                title=pick.Header.ToString();pick.Header=null;pick.Width=160;pick.MinHeight=32;
+                break;
+            default:throw new ArgumentException("Unsupported settings editor");
+        }
+        control.Tag=title;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(control,title);
+        return SettingRow(title,control,detail,restore);
+    }
+    static Button SaveButton(string title,Action save){
+        var button=Btn(title,save,true);
+        button.HorizontalAlignment=HorizontalAlignment.Right;
+        button.Margin=new Thickness(0,8,0,8);
+        return button;
     }
     void Settings(StackPanel panel){
-        panel.Spacing=4;
+        panel.Spacing=6;
         sections.Clear();
-        var search=localSearch=new TextBox{MaxWidth=320,Margin=new Thickness(0,0,0,12),HorizontalAlignment=HorizontalAlignment.Left,VerticalContentAlignment=VerticalAlignment.Center,MinHeight=36,PlaceholderText="Find a setting",CornerRadius=new CornerRadius(4)};
-        panel.SizeChanged+=(_,e)=>search.Width=Math.Min(320,e.NewSize.Width);
+        var search=localSearch=new TextBox{Width=304,Margin=new Thickness(0,0,0,10),HorizontalAlignment=HorizontalAlignment.Left,
+            VerticalContentAlignment=VerticalAlignment.Center,MinHeight=36,PlaceholderText="Find a setting",CornerRadius=new CornerRadius(4)};
+        panel.SizeChanged+=(_,e)=>search.Width=Math.Min(304,e.NewSize.Width);
         panel.Children.Add(search);
+        var empty=Text("No settings found. Try another search.");
+        empty.Visibility=Visibility.Collapsed;
+        panel.Children.Add(empty);
         search.TextChanged+=(_,_)=>{
-            foreach(var pair in sections)pair.Value.Visibility=(pair.Key+" "+pair.Value.Tag).Contains(search.Text,StringComparison.OrdinalIgnoreCase)?Visibility.Visible:Visibility.Collapsed;
+            var words=search.Text.Split(' ',StringSplitOptions.RemoveEmptyEntries);
+            foreach(var pair in sections){
+                string terms=pair.Key+" "+pair.Value.Tag;
+                pair.Value.Visibility=words.All(w=>terms.Contains(w,StringComparison.OrdinalIgnoreCase))?Visibility.Visible:Visibility.Collapsed;
+            }
+            empty.Visibility=sections.Values.Any(x=>x.Visibility==Visibility.Visible)?Visibility.Collapsed:Visibility.Visible;
         };
-        if(Pref("changed")!="")panel.Children.Add(Text("Recently changed   ·   "+Pref("changed"),13));
         var theme=Pick("Appearance",chrome.Root.RequestedTheme==ElementTheme.Default?"System":chrome.Root.RequestedTheme.ToString(),"System","Light","Dark");
         theme.SelectionChanged+=(_,_)=>{
             Reveal(host);
             chrome.Root.RequestedTheme=new[]{ElementTheme.Default,ElementTheme.Light,ElementTheme.Dark}[theme.SelectedIndex];
             try{File.WriteAllText(themePath,chrome.Root.RequestedTheme.ToString());}catch(Exception){Notice("Could not save appearance.");}
         };
-        Section(panel,0,"\uE790","Theme, accent colour and dashboard",Column(theme,Row(Btn("Accent colour",Colour)),Row(Btn("System theme",()=>theme.SelectedIndex=0),Btn("Dashboard cards",Arrange))));
+        Section(panel,0,"\uE790","Appearance, accent colour and dashboard",Column(
+            EditorRow(theme,()=>theme.SelectedIndex=0),
+            SettingRow("Accent colour",Btn("Choose colour",Colour)),
+            SettingRow("Dashboard cards",Btn("Customise",Arrange),"Choose which cards appear and change their order.")));
         ToggleSwitch Setting(string title,string key)=>new(){Header=title,IsOn=Bool(key)};
         var tray=Setting("Close to system tray","tray");var notify=Setting("Batch notifications","notify");
         var updates=Setting("Automatic update checks","update");
         NumberBox Limit(string name,string key)=>new(){Header=name,Minimum=1,Maximum=100,Value=int.Parse(S(key)),SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Inline};
         var yt=Limit("YouTube","youtube");var tt=Limit("TikTok","tiktok");
-        Section(panel,1,"\uE787","Daily limits, tray and updates",Column(Text("Maximum daily attempts per destination, including jobs held for review. Manual batches and channel rules are separate.",13),
-            Adaptive(Reset(yt,()=>yt.Value=3),Reset(tt,()=>tt.Value=3)),Reset(tray,()=>tray.IsOn=false),Reset(notify,()=>notify.IsOn=true),Reset(updates,()=>updates.IsOn=true),Btn("Save preferences",()=>{
+        Section(panel,1,"\uE787","Daily limits, notifications and updates",Column(
+            Text("Daily limits",14,true),
+            Text("Maximum attempts per day, including posts held for review. Manual batches and channel rules are separate.",13),
+            EditorRow(yt,()=>yt.Value=3),EditorRow(tt,()=>tt.Value=3),
+            EditorRow(tray,()=>tray.IsOn=false),EditorRow(notify,()=>notify.IsOn=true),EditorRow(updates,()=>updates.IsOn=true),
+            SaveButton("Save preferences",()=>{
                 if(!double.IsFinite(yt.Value)||!double.IsFinite(tt.Value)){Notice("Enter a daily limit.");return;}
                 Send("settings","",new{youtube=(int)yt.Value,tiktok=(int)tt.Value,tray=tray.IsOn,notify=notify.IsOn,update=updates.IsOn});
-            },true)));
+            })));
         var startup=Setting("Launch at sign-in","startup");
         startup.Toggled+=(_,_)=>Send("startup","",new{enable=startup.IsOn});
         var advanced=Toggle("Advanced mode",Option("advanced"));var awake=Toggle("Stay awake during jobs",Option("awake"));
         var tags=Number("Random hashtags per video",data["options"]["randomTags"].GetValue<int>(),0,20);
         var original=Toggle("Original hashtags",Option("originalTags"));
         var visibility=VisibilityPick();
-        visibility.Width=192;visibility.HorizontalAlignment=HorizontalAlignment.Left;
         visibility.IsEnabled=!Bool("busy");
         visibility.SelectionChanged+=(_,_)=>{
             if(visibility.SelectedIndex>=0&&Value(visibility)!=S("visibility"))
                 Send("visibility",Value(visibility));
         };
-        Section(panel,2,"\uE714","YouTube visibility, startup and hashtags",Column(visibility,Text("Applies to new batches, scheduled posts and all channel rules. Existing schedules keep their visibility.",13),Reset(advanced,()=>advanced.IsOn=false),Reset(awake,()=>awake.IsOn=false),Reset(startup,()=>startup.IsOn=false),Reset(original,()=>original.IsOn=true),Reset(tags,()=>tags.Value=0),
-            Row(Btn("Apply",()=>Send("options","",new{advanced=advanced.IsOn,awake=awake.IsOn,randomTags=Num(tags),originalTags=original.IsOn}),true),
-            Btn("Edit hashtags.txt",()=>Send("hashtags")),Btn("Processing",Video))));
+        Section(panel,2,"\uE714","Visibility, startup, hashtags and processing",Column(
+            EditorRow(visibility,detail:"Applies to new batches, scheduled posts and channel rules. Existing schedules keep their visibility."),
+            EditorRow(startup,()=>startup.IsOn=false),
+            EditorRow(advanced,()=>advanced.IsOn=false,"Show automation and recovery settings."),
+            EditorRow(awake,()=>awake.IsOn=false),
+            EditorRow(original,()=>original.IsOn=true),
+            EditorRow(tags,()=>tags.Value=0),
+            SaveButton("Apply",()=>Send("options","",new{advanced=advanced.IsOn,awake=awake.IsOn,randomTags=Num(tags),originalTags=original.IsOn})),
+            SettingRow("Hashtag list",Btn("Edit hashtags.txt",()=>Send("hashtags"))),
+            SettingRow("Processing",Btn("Video options",Video))));
         Section(panel,3,"\uE7F8","Explorer, Windows Hello, mini mode and shortcuts",Integration());
         var measurement=Text("Measure UI rendering during interaction.",13);
         int parallel=Math.Clamp(Environment.ProcessorCount/4,1,4);
         if(Advanced)Section(panel,4,"\uE90F","Storage, diagnostics, presets and performance",Column(
-            Text($"{Environment.ProcessorCount} logical processors   ·   Suggested parallel downloads {parallel}",13),
-            Row(Btn("Use suggestion",()=>Send("options","",new{parallel})),Btn("Import preset",()=>Portable(true)),Btn("Export preset",()=>Portable(false))),
-            measurement,Btn("Measure animation timing",()=>MeasureMotion(measurement)),
-            Row(Btn("Automation",Preferences),Btn("Backup",()=>Send("backup")),Btn("Diagnostics",()=>Send("diagnostics"))),
-            Text(S("free")+" GB free   ·   Local queue estimate "+S("forecast")+" GB   ·   "+S("savings")+" MB recoverable"),
-            Row(Btn("Clean old files",()=>Send("cleanup")),Btn("Repair files",()=>Send("repair")),Btn("Rollback",()=>Send("rollback"))),
-            Text(S("versions"),13),Gpu()));
-        updateStatus.Text=S("updateText");
-        var updateLine=Text(S("updateText"));
-        updateStatus=updateLine;
+            SettingRow("Parallel downloads",Btn("Use suggestion",()=>Send("options","",new{parallel})),
+                $"{Environment.ProcessorCount} logical processors  ·  Suggested downloads at once: {parallel}"),
+            SettingRow("Presets",Row(Btn("Import preset",()=>Portable(true)),Btn("Export preset",()=>Portable(false)))),
+            SettingRow("Automation",Btn("Preferences",Preferences)),
+            SettingRow("Animation timing",Btn("Measure",()=>MeasureMotion(measurement))),measurement,
+            SettingRow("Diagnostics",Btn("Create report",()=>Send("diagnostics"))),
+            SettingRow("Storage",Btn("Clean old files",()=>Send("cleanup")),
+                S("free")+" GB free  ·  "+S("forecast")+" GB queued  ·  "+S("savings")+" MB recoverable"),
+            SettingRow("Backup",Btn("Create backup",()=>Send("backup"))),
+            SettingRow("Repair files",Btn("Repair",()=>Send("repair"))),
+            SettingRow("Rollback",Btn("Roll back",()=>Send("rollback")),S("versions")),Gpu()));
+        updateStatus=Text(S("updateText"),13);
         checkUpdates=Btn("Check for updates",()=>Send("check"));
         RefreshUpdateButton();
-        var tools=Column(Text("Auto Post Engine   ·   0.6.1",17,true),
-            new HyperlinkButton{Content="Icons by Icons8",NavigateUri=new Uri("https://icons8.com/")},
-            Row(Btn("Account setup",Accounts),checkUpdates,Btn("What’s new",Changes)),updateLine);
-        if(data["offer"].AsObject().Count>0)tools.Children.Add(Btn("Download and install",async ()=>{
+        var tools=Column(
+            SettingRow("Auto Post Engine",Btn("What’s new",Changes),"Version 0.6.2"),
+            SettingRow("Updates",checkUpdates),updateStatus);
+        if(data["offer"].AsObject().Count>0)tools.Children.Add(SaveButton("Download and install",async ()=>{
             if(await Ask("Install release?",Text("The verified installer will run when idle. Back up before downgrading."),"Continue"))Send("install");
-        },true));
-        var bottom=Row(Btn("Exit app",()=>{if(!Bool("busy"))Quit();else Notice("Stop the batch before exiting.");}));
-        if(File.Exists(Path.Combine(Home,"unins000.exe")))bottom.Children.Add(Btn("Uninstall",Uninstall));
-        tools.Children.Add(bottom);Section(panel,5,"\uE946","Version, changelog and uninstall",tools);
+        }));
+        tools.Children.Add(SettingRow("Account setup",Btn("Manage accounts",Accounts)));
+        tools.Children.Add(SettingRow("App icons",new HyperlinkButton{Content="Icons by Icons8",NavigateUri=new Uri("https://icons8.com/")}));
+        tools.Children.Add(SettingRow("Exit app",Btn("Exit",()=>{if(!Bool("busy"))Quit();else Notice("Stop the batch before exiting.");})));
+        if(File.Exists(Path.Combine(Home,"unins000.exe")))tools.Children.Add(SettingRow("Uninstall Auto Post Engine",Btn("Uninstall",Uninstall)));
+        Section(panel,5,"\uE946","Version, updates and uninstall",tools);
     }
 }

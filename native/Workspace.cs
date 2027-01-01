@@ -12,11 +12,11 @@ namespace Studio;
 internal sealed partial class Shell
 {
     static Expander Fold(string title,string glyph,FrameworkElement content,string caption=""){
-        var label=Column(Text(title,14));label.Spacing=2;label.VerticalAlignment=VerticalAlignment.Center;
+        var label=Column(Text(title,14,caption!=""));label.Spacing=2;label.VerticalAlignment=VerticalAlignment.Center;
         if(caption!="")label.Children.Add(Text(caption,13));
         var header=Split(new Outline(glyph),label);
         header.ColumnDefinitions[0].Width=GridLength.Auto;
-        header.MinHeight=caption==""?44:60;
+        header.MinHeight=caption==""?44:64;
         header.Margin=new Thickness(8,2,8,2);
         return new Expander{Header=header,Content=content,CornerRadius=new CornerRadius(4),
             HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
@@ -67,7 +67,7 @@ internal sealed partial class Shell
     readonly Dictionary<string,Expander> sections=new();
     static readonly string[][] keywords={
         new[]{"Appearance","Accent colour","Dashboard cards"},
-        new[]{"Daily limits","Close to system tray","Batch notifications","Automatic update checks"},
+        new[]{"Daily limits","YouTube","TikTok","Close to system tray","Batch notifications","Automatic update checks"},
         new[]{"YouTube visibility","Advanced mode","Stay awake during jobs","Launch at sign-in","Random hashtags per video","Original hashtags","Processing"},
         new[]{"Start in mini mode","Show window with Ctrl+Alt+P","Add videos from File Explorer","Efficiency mode when hidden and idle","Windows Hello on launch"},
         new[]{"Import preset","Export preset","Automation","Backup","Diagnostics","Clean old files","Repair files","Rollback","Storage"},
@@ -86,11 +86,12 @@ internal sealed partial class Shell
     }
     static FrameworkElement Locate(FrameworkElement element,string query){
         var name=element switch{
-            ToggleSwitch t=>t.Header??t.Tag,ComboBox c=>c.Header,NumberBox n=>n.Header,
+            ToggleSwitch t=>t.Header??t.Tag,ComboBox c=>c.Header??c.Tag,NumberBox n=>n.Header??n.Tag,
             TextBox t=>t.PlaceholderText,TimePicker t=>t.Header,Button b=>b.Content,TextBlock t=>t.Text,_=>null
         };
         if(query!=""&&name is string s&&s==query)return element;
-        if(element is Grid grid&&grid.Children.OfType<ToggleSwitch>().FirstOrDefault(t=>t.Tag as string==query) is ToggleSwitch toggle)return toggle;
+        if(element is Grid grid && query!="" && grid.Children.OfType<StackPanel>()
+            .SelectMany(p=>p.Children.OfType<Control>()).FirstOrDefault(c=>c.Tag as string==query) is Control editor)return editor;
         if(element is Panel panel){
             foreach(var child in panel.Children.OfType<FrameworkElement>()){
                 var match=Locate(child,query);
@@ -138,14 +139,13 @@ internal sealed partial class Shell
     }
     void Section(StackPanel panel,int index,string glyph,string subtitle,FrameworkElement body){
         var title=groups[index];
-        var star=Btn(On("fav"+title)?"Remove from favourites":"Favourite",()=>{});
-        star.Click+=(_,_)=>{
-            Save("fav"+title,On("fav"+title)?"false":"true");
-            star.Content=On("fav"+title)?"Remove from favourites":"Favourite";
-        };
+        var star=new CheckBox{Content="Show in search favourites",IsChecked=On("fav"+title),
+            Margin=new Thickness(0,8,0,0),FontSize=13};
+        star.Click+=(_,_)=>Save("fav"+title,star.IsChecked==true?"true":"false");
         var content=Column(body,star);
-        content.Spacing=16;content.Margin=new Thickness(8);
-        if(body is StackPanel stack)stack.Spacing=16;
+        content.Spacing=0;
+        content.Margin=new Thickness(4,0,4,0);
+        if(body is StackPanel stack)stack.Spacing=2;
         var section=Fold(title,glyph,content,subtitle);
         sections[title]=section;section.Tag=subtitle+" "+string.Join(" ",keywords[index]);
         section.IsExpanded=focusGroup==title||On("open"+title);
@@ -198,19 +198,22 @@ internal sealed partial class Shell
                     if(key=="hot"&&!Hotkey(Handle,on))throw new Exception("Ctrl+Alt+P is already in use.");
                     if(key=="explorer")Explorer(on);
                     Save(key,on?"true":"false");
-                    Save("changed",label+"   ·   "+DateTime.Now.ToString("g"));
                     DesktopState();
                 }catch(Exception e){toggle.IsOn=!on;Notice(e.Message);}
                 finally{changing=false;toggle.IsEnabled=true;}
             };
-            body.Children.Add(Reset(toggle,()=>toggle.IsOn=false));
+            string hint=key switch{
+                "mini"=>"Applies the next time you open the app.",
+                "hello"=>"Protects the window only. Scheduled work can continue in the tray.",
+                _=>""
+            };
+            body.Children.Add(EditorRow(toggle,()=>toggle.IsOn=false,hint));
         }
         Setting("mini","Start in mini mode");
         Setting("hot","Show window with Ctrl+Alt+P");
         Setting("explorer","Add videos from File Explorer");
         Setting("eco","Efficiency mode when hidden and idle");
         Setting("hello","Windows Hello on launch");
-        body.Children.Add(Text("Launch preferences apply next time. Hello protects the window only. Scheduled work can continue in the tray.",13));
         return body;
     }
 }

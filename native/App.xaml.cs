@@ -240,7 +240,7 @@ internal sealed partial class Shell : Window
                 if(old==null){
                     var args=Environment.GetCommandLineArgs().Skip(1).ToArray();
                     if(args.Length==2)Launch(args);
-                    else if(!hidden&&On("mini")&&!Bool("first")&&File.Exists(Path.Combine(Home,"last-version.txt"))&&File.ReadAllText(Path.Combine(Home,"last-version.txt"))=="0.6.1")Mini();
+                    else if(!hidden&&On("mini")&&!Bool("first")&&File.Exists(Path.Combine(Home,"last-version.txt"))&&File.ReadAllText(Path.Combine(Home,"last-version.txt"))=="0.6.2")Mini();
                 }
                 DesktopState();UpdateChrome(old);
             }
@@ -283,9 +283,32 @@ internal sealed partial class Shell : Window
                 foreach(int index in new[]{1,4,5,6,2,0,3,1}){
                     Go(index);host.UpdateLayout();
                     if(index==6){
+                        if(sections.Count!=6)throw new Exception("Missing settings sections");
                         if(entrance.Count<7)throw new Exception("Settings entrance omitted rows");
                         for(int n=1;n<entrance.Count;n++)
                             if(entrance[n].delay<entrance[n-1].delay)throw new Exception("Out-of-order page fade");
+                        foreach(var section in sections.Values)section.IsExpanded=true;
+                        await System.Threading.Tasks.Task.Delay(360);
+                        foreach(int width in new[]{390,740}){
+                            host.Width=width;
+                            host.UpdateLayout();
+                            var body=(FrameworkElement)sections["Personalisation"].Content;
+                            if(Locate(body,"Appearance") is not ComboBox editor ||
+                                editor.Parent is not StackPanel actions || actions.Parent is not Grid row ||
+                                row.ActualWidth<=0 || Grid.GetRow(actions)!=(width==390?1:0))
+                                throw new Exception($"Settings editor layout failed at {width}");
+                            foreach(var section in sections.Values){
+                                var content=(StackPanel)section.Content;
+                                if(content.ActualWidth<=0 || content.ActualWidth>width)
+                                    throw new Exception($"Settings section overflow at {width}");
+                                foreach(var line in ((StackPanel)content.Children[0]).Children.OfType<Grid>()){
+                                    if(line.Children[1] is StackPanel controls && controls.ActualWidth>line.ActualWidth+1)
+                                        throw new Exception($"Settings controls overflow at {width}");
+                                }
+                            }
+                        }
+                        host.Width=double.NaN;
+                        foreach(var section in sections.Values)section.IsExpanded=false;
                     }
                     await System.Threading.Tasks.Task.Delay(45);
                 }
@@ -321,7 +344,7 @@ internal sealed partial class Shell : Window
                 if(page!="Calendar"||Locate(host,"Posting window")==null)throw new Exception("Calendar control missing");
                 RunCommand("Windows Hello on launch");nav.UpdateLayout();
                 if(!sections["Windows integration"].IsExpanded)throw new Exception("Settings search failed");
-                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.6.1");
+                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.6.2");
                 Quit();clock.Start();return;
             }
             string keys=page switch{
