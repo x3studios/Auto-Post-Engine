@@ -167,11 +167,21 @@ def export(rows,history,pdf,days,platform):
             for row in [header]+rows:
                 writer.writerow(["'"+v if isinstance(v,str) and v.lstrip().startswith(('=','+','-','@')) else v for v in row])
     else:
-        from PySide6.QtGui import QPdfWriter,QTextDocument
+        from reportlab.lib.pagesizes import A4,landscape
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.platypus import SimpleDocTemplate,Paragraph,LongTable
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
         from html import escape
-        doc=QTextDocument()
-        doc.setHtml('<h1>Auto Post Engine · '+title+'</h1><p>Lifetime results by publication date</p><table cellspacing="8">'+
-                    ''.join('<tr>'+''.join('<td>'+escape(str(v if v is not None else '—'))+'</td>' for v in row)+'</tr>' for row in [header]+rows)+'</table>')
-        writer=QPdfWriter(str(dest))
-        doc.print_(writer)
+        style=getSampleStyleSheet()['BodyText']
+        font=Path(os.environ.get("WINDIR","C:/Windows"),"Fonts","segoeui.ttf")
+        if font.exists():
+            if "EngineUI" not in pdfmetrics.getRegisteredFontNames():
+                pdfmetrics.registerFont(TTFont("EngineUI",str(font)))
+            style.fontName="EngineUI"
+        style.fontSize=8
+        doc=SimpleDocTemplate(str(dest),pagesize=landscape(A4),leftMargin=24,rightMargin=24)
+        cells=[[Paragraph(escape(str(v if v is not None else '—')),style) for v in row] for row in [header]+rows]
+        doc.build([Paragraph('Auto Post Engine · '+title,getSampleStyleSheet()['Title']),
+                   LongTable(cells,colWidths=[doc.width/len(header)]*len(header),repeatRows=1,splitInRow=1)])
     return str(dest)

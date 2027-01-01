@@ -1,6 +1,6 @@
 ; Inno Setup script for Auto Post Engine
 #ifndef MyAppVersion
-  #define MyAppVersion "0.5.2"
+  #define MyAppVersion "0.6.0"
 #endif
 
 #define MyAppName "Auto Post Engine"
@@ -115,9 +115,11 @@ begin
   if CurUninstallStep = usPostUninstall then begin
     VerifyRemoved(ExpandConstant('{app}\{#MyAppExeName}'));
     VerifyRemoved(ExpandConstant('{app}\Engine.exe'));
+    VerifyRemoved(ExpandConstant('{app}\Media.exe'));
     if RemoveGroup('SETTINGS','preferences, history and schedules') then begin
       DeleteFile(ExpandConstant('{app}\config.json'));
       DeleteFile(ExpandConstant('{app}\config.json.backup'));
+      DeleteFile(ExpandConstant('{app}\config.before-060.json'));
       DeleteFile(ExpandConstant('{app}\calendar.db'));
       DeleteFile(ExpandConstant('{app}\history.db'));
       DeleteFile(ExpandConstant('{app}\recovery.json'));

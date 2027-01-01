@@ -98,13 +98,9 @@ internal sealed partial class Shell : Window
             RememberWindow();
             if(quitting) return;
             e.Cancel=true;
-            if(data!=null&&Bool("hasTray")&&Bool("tray")&&On("hot")&&!On("hello")){
+            if(data!=null && HasTray() && (Bool("tray")||Bool("busy"))){
                 AppWindow.Hide();DesktopState();return;
             }
-            if(data!=null && Bool("hasTray") && Bool("tray")){
-                quitting=true;detached=true;e.Cancel=false;
-            }
-            else if(data!=null && Bool("hasTray") && Bool("busy")) AppWindow.Hide();
             else if(data!=null && Bool("busy")) Notice("Stop the batch before exiting.");
             else Quit();
         };
@@ -239,17 +235,21 @@ internal sealed partial class Shell : Window
                 if(quitting)return;
             }
             data=snapshot;
+            data["hasTray"]=HasTray();
             if(!smoke){
                 if(old==null){
                     var args=Environment.GetCommandLineArgs().Skip(1).ToArray();
                     if(args.Length==2)Launch(args);
-                    else if(!hidden&&On("mini")&&!Bool("first")&&File.Exists(Path.Combine(Home,"last-version.txt"))&&File.ReadAllText(Path.Combine(Home,"last-version.txt"))=="0.5.2")Mini();
+                    else if(!hidden&&On("mini")&&!Bool("first")&&File.Exists(Path.Combine(Home,"last-version.txt"))&&File.ReadAllText(Path.Combine(Home,"last-version.txt"))=="0.6.0")Mini();
                 }
                 DesktopState();UpdateChrome(old);
             }
-            if(old==null && hidden && Bool("hasTray")) AppWindow.Hide();
+            if(old==null && hidden && HasTray()) AppWindow.Hide();
             if(wake!=data["restore"].GetValue<int>()){wake=data["restore"].GetValue<int>();if(old!=null)ShowHome();}
-            if(lastNotice!=S("notice")){lastNotice=S("notice");Notice(lastNotice);}
+            if(lastNotice!=S("notice")||(old?["noticeId"]?.ToString()??"")!=S("noticeId")){
+                lastNotice=S("notice");
+                if(lastNotice.Length>0)Notice(lastNotice);
+            }
             status.Text=(Bool("busy")?S("percent")+"   ·   "+S("eta")+"   ":"")+StatusMessage();
             status.Visibility=status.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
             if(toast!=S("toast") && S("toast").Length>0){
@@ -321,7 +321,7 @@ internal sealed partial class Shell : Window
                 if(page!="Calendar"||Locate(host,"Posting window")==null)throw new Exception("Calendar control missing");
                 RunCommand("Windows Hello on launch");nav.UpdateLayout();
                 if(!sections["Windows integration"].IsExpanded)throw new Exception("Settings search failed");
-                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.5.2");
+                File.WriteAllText(Path.Combine(Home,"smoke-ok"),"0.6.0");
                 Quit();clock.Start();return;
             }
             string keys=page switch{
@@ -335,13 +335,16 @@ internal sealed partial class Shell : Window
             }
             if(old==null || keys.Split(' ').Any(k=>!JsonNode.DeepEquals(old[k],data[k])))Render(old==null);
         }catch(IOException){}
+        catch(Exception e) when(!smoke && (e is JsonException or InvalidOperationException or FormatException or ArgumentException)){
+            lastWrite=default;last="";Notice("Could not read engine state. Retrying…");
+        }
     }
     Image logo;
     void ShowLogo(){
         if(hidden)return;
         nav.Opacity=chrome.TitleRow.Opacity=0;
         nav.IsHitTestVisible=chrome.TitleRow.IsHitTestVisible=false;
-        logo=new Image{Width=96,Height=96,HorizontalAlignment=HorizontalAlignment.Center,
+        logo=new Image{Width=160,Height=160,HorizontalAlignment=HorizontalAlignment.Center,
             VerticalAlignment=VerticalAlignment.Center,
             Source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(Home,"icon.png")))};
         Grid.SetRowSpan(logo,2);

@@ -25,6 +25,7 @@ internal sealed partial class Shell
     [DllImport(Library)] internal static extern void SetIdentity();
     [DllImport(Library)] static extern void SetMiniMode(bool enabled);
     [DllImport(Library)] static extern void MinimumSize(IntPtr window,out int width,out int height);
+    [DllImport(Library)] static extern bool HasTray();
     [DllImport(Library)] static extern void ConnectDesktop(IntPtr window,DesktopCallback callback);
     [DllImport(Library)] static extern int JumpTasks();
     [DllImport(Library)] static extern void TaskButtons(IntPtr window,int state);
@@ -75,7 +76,11 @@ internal sealed partial class Shell
             }
         }
         desktopCallback=code=>DispatcherQueue.TryEnqueue(()=>{
-            if(code==0)ShowHome();
+            if(code==3){
+                if(data!=null&&Bool("busy")){ShowHome();Notice("Stop the batch before exiting.");}
+                else Quit();
+            }
+            else if(code==0)ShowHome();
             else if(data!=null&&Bool("busy"))Send(code==1?"pause":"stop");
         });
         ConnectDesktop(Handle,desktopCallback);

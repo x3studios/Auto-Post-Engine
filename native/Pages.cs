@@ -88,7 +88,7 @@ internal sealed partial class Shell
     void Dashboard(StackPanel panel){
         var due=Items("jobs").Where(j=>j["state"].ToString()=="Pending").ToList();
         var cards=new System.Collections.Generic.Dictionary<string,FrameworkElement>();
-        var logo=new Image{Width=64,Height=64,Source=new BitmapImage(new Uri(Path.Combine(Home,"icon.png")))};
+        var logo=new Image{Width=88,Height=88,Source=new BitmapImage(new Uri(Path.Combine(Home,"icon.png")))};
         var summary=Column(Text("Auto Post Engine",16,true),Text(Label(S("target")),13));
         summary.VerticalAlignment=VerticalAlignment.Center;summary.Spacing=4;
         var actions=Row(Btn(Bool("busy")?"View queue":"Add videos",()=>Go(1),true),Btn("Plan a post",()=>Go(3)));
@@ -376,7 +376,7 @@ internal sealed partial class Shell
         updateStatus=updateLine;
         checkUpdates=Btn("Check for updates",()=>Send("check"));
         RefreshUpdateButton();
-        var tools=Column(Text("Auto Post Engine   ·   0.5.2",17,true),
+        var tools=Column(Text("Auto Post Engine   ·   0.6.0",17,true),
             new HyperlinkButton{Content="Icons by Icons8",NavigateUri=new Uri("https://icons8.com/")},
             Row(Btn("Account setup",Accounts),checkUpdates,Btn("What’s new",Changes)),updateLine);
         if(data["offer"].AsObject().Count>0)tools.Children.Add(Btn("Download and install",async ()=>{

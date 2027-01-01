@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![Version](https://img.shields.io/badge/version-v0.5.2-blue?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-v0.6.0-blue?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64-0078D4?style=for-the-badge&logo=windows11&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 
@@ -17,6 +17,12 @@
 Download [Setup.exe](../../releases/latest/download/Setup.exe) for x64 Windows 10 version 2004 or newer. Setup includes the desktop runtimes, FFmpeg and FFprobe. You can run it offline, pause extraction and choose a dedicated installation folder. The progress bars show overall progress and the current component. Transfer speed refers to reading the offline bundle. Choose whether to create a shortcut, launch at sign-in and start in Advanced mode. Startup and Advanced are off on a fresh installation.
 
 Use Setup.exe for manual installation. The built-in updater uses Update.exe and reuse.json when both installed media tools match the new release. A mismatch triggers a full download. GitHub also generates two source archives. For a checksum comparison, run `Get-FileHash .\Setup.exe` in PowerShell and compare with the Setup.exe entry in SHA256SUMS.txt.
+
+## v0.6.0
+
+The Windows build runs a Rust engine for queue edits, scheduling, recovery and worker supervision. It keeps the existing WinUI workspace. An isolated Python helper handles media, provider sign-in, analytics, updates and reports. It exits after idle time. The Windows package no longer requires the hidden Qt window. Close to tray keeps the native window hidden. Exit from the tray to stop the engine.
+
+The first launch backs up an existing configuration to `config.before-060.json`. Back up the installation before changing versions. Unfinished calendar posts open in Review. Check the platform before permitting another attempt.
 
 ## Changes in v0.5.2
 
@@ -33,7 +39,7 @@ Choose **Customise** on Dashboard to arrange the cards. Use **Ctrl+K** to find c
 
 Use **Queue order** with all filters cleared to reorder jobs by dragging. Pinned jobs come first. Right-click an item to change processing for that video. Save the selection or the whole queue as a playlist. Loading a playlist adds available videos to the manual queue and skips duplicates. Queue time estimates use the mean of the last twelve successful batches, weighted equally by batch.
 
-Under **Settings → Windows integration**, enable the features you want. Windows Hello verifies access when the desktop window launches. It does not encrypt files or protect a window left open. The Ctrl+Alt+P shortcut requires the desktop process to be running. Explorer commands may be under **Show more options**. The efficiency switch applies to the hidden, idle desktop process. A detached tray worker can continue running schedules.
+Under **Settings → Windows integration**, enable the features you want. Windows Hello verifies access when the desktop window launches. It does not encrypt files or protect a window left open. The Ctrl+Alt+P shortcut requires the desktop process to be running. Explorer commands may be under **Show more options**. The efficiency switch applies to the hidden, idle desktop process. The hidden window keeps processing schedules.
 
 **Advanced mode** exposes performance measurements and portable presets. A preset transfers the parallel download count, download retry count, bandwidth limit and number of random hashtags. It excludes accounts, posting permissions, file paths and schedules.
 
@@ -78,7 +84,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-The Python command starts the legacy development UI. The Windows release uses native WinUI 3 for the main app and its dialogs. The worker still uses Qt internally. To build the native desktop, follow the Windows release workflow with the .NET 8 SDK, Windows SDK, Visual Studio C++ x64 build tools and Inno Setup. The workflow bundles the engine, Windows App SDK and .NET runtime.
+The Python command starts the legacy development UI. The Windows release uses native WinUI 3 for the main app and its dialogs. Build the Rust engine with stable Rust and Cargo after running `python installer/branding.py` with Pillow installed. To build the native desktop, follow the Windows release workflow with the .NET 8 SDK, Windows SDK, Visual Studio C++ x64 build tools and Inno Setup. The workflow bundles the engine, Windows App SDK and .NET runtime.
 
 FFmpeg must be in `bin\` or in `PATH` for development runs.
 The Windows release workflow runs tests, builds the offline installer, then publishes them with matching source and checksums. It runs when release notes change on main or by manual dispatch.
@@ -87,10 +93,12 @@ The Windows release workflow runs tests, builds the offline installer, then publ
 
 ```
 native/                    WinUI 3 workspace
-gui/bridge.py              Desktop worker adapter
+engine/                    Rust queue, calendar, IPC and recovery
+media_service.py           Python provider and FFmpeg helper
+gui/bridge.py              Legacy desktop adapter
 modules/planner.py         Calendar and daily limits
 modules/insights.py        Authorised API metrics
-main.py                    Video worker entry point
+main.py                    Legacy development entry point
 gui/app.py                 Worker pipeline and legacy development UI
 modules/downloader.py      Supported URL downloads (yt-dlp)
 modules/processor.py       FFmpeg splitting and 9:16 fit

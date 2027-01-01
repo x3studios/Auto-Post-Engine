@@ -93,6 +93,7 @@ internal sealed partial class Shell
         }
         var cancel=Btn("Cancel sign-in",()=>Send("cancelLogin"));
         var statusLine=Text("");
+        var warning=new InfoBar{Severity=InfoBarSeverity.Error,IsClosable=false};
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(250)};
         timer.Tick+=(_,_)=>{
             if(data==null)return;
@@ -102,13 +103,19 @@ internal sealed partial class Shell
             browser.IsEnabled=profile.IsEnabled=buttons.IsHitTestVisible=!waiting;
             foreach(Button b in buttons.Children)b.IsEnabled=!waiting;
             cancel.Visibility=waiting?Visibility.Visible:Visibility.Collapsed;
-            statusLine.Text=waiting?"Complete sign-in in the provider window…":S("notice");
+            bool failed=!waiting && (S("notice").Contains("credentials",StringComparison.OrdinalIgnoreCase)||S("notice").Contains("Sign-in failed"));
+            warning.Message=failed?S("notice"):"";warning.IsOpen=failed;
+            statusLine.Text=failed?"":waiting?"Complete sign-in in the provider window…":S("notice");
         };
         timer.Start();
-        controls.Children.Add(buttons);controls.Children.Add(cancel);controls.Children.Add(statusLine);
+        controls.Children.Add(buttons);controls.Children.Add(cancel);controls.Children.Add(statusLine);controls.Children.Add(warning);
         bool save=await Ask(first?"Connect accounts":"Manage accounts",controls,"Done",first?"Later":"Cancel");
         timer.Stop();
-        if(save||first)Send("setup","",new{profile=Value(profile),browser=Value(browser)});
+        if(data==null)return;
+        if(save&&data["login"]==null&&!data["accounts"].AsObject().Any(pair=>pair.Key.EndsWith(" · "+Value(profile)+" · "+Value(browser),StringComparison.OrdinalIgnoreCase))){
+            Notice("No credentials saved. Connect YouTube or TikTok in Accounts.");
+        }
+        if((save||first)&&data["login"]==null)Send("setup","",new{profile=Value(profile),browser=Value(browser)});
     }
     async void Changes(){
         var dir=Path.Combine(Home,"releases");
@@ -116,7 +123,7 @@ internal sealed partial class Shell
         var notes=Column();
         foreach(var file in Directory.GetFiles(dir,"v*.md").Where(f=>Version.TryParse(Path.GetFileNameWithoutExtension(f).Substring(1),out _)).OrderByDescending(x=>x))
             notes.Children.Add(new Expander{Header=Path.GetFileNameWithoutExtension(file),
-                HorizontalAlignment=HorizontalAlignment.Stretch,IsExpanded=file.EndsWith("v0.5.2.md"),
+                HorizontalAlignment=HorizontalAlignment.Stretch,IsExpanded=file.EndsWith("v0.6.0.md"),
                 Content=Text(File.ReadAllText(file).Replace("**","").Replace("## ",""))});
         await Ask("What’s new",notes,"","Close");
     }

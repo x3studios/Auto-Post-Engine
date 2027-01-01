@@ -38,7 +38,7 @@ internal sealed class WindowFrame
         Root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         Root.RowDefinitions.Add(new RowDefinition());
         var drag=new Grid{ColumnSpacing=12,Background=new SolidColorBrush(Colors.Transparent)};
-        var icon=new Image{Width=20,Height=20,Source=new BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory,"icon.png")))};
+        var icon=new Image{Width=32,Height=32,Source=new BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory,"icon.png")))};
         drag.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         drag.ColumnDefinitions.Add(new ColumnDefinition());
         drag.Children.Add(icon);Grid.SetColumn(label,1);drag.Children.Add(label);

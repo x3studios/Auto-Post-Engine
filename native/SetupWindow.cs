@@ -195,7 +195,7 @@ internal sealed partial class SetupWindow:Window
         progress.Children.Add(Card(overall.View));progress.Children.Add(Card(component.View));progress.Children.Add(estimate);
         var content=new StackPanel{Spacing=16,Margin=new Thickness(24,10,24,16)};
         progress.Children.Add(new Expander{Header="Installation details",Content=detail,HorizontalAlignment=HorizontalAlignment.Stretch});
-        var logo=new Image{Height=38,Width=38,Source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory,"icon.png")))};
+        var logo=new Image{Height=56,Width=56,Source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory,"icon.png")))};
         if(animate)logo.Loaded+=(_,_)=>{
             var c=CompositionTarget.GetCompositorForCurrentThread();
             var zoom=c.CreateVector3KeyFrameAnimation();zoom.Target="Scale";zoom.Duration=TimeSpan.FromMilliseconds(240);

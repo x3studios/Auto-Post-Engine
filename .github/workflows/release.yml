@@ -12,7 +12,7 @@ concurrency:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 18
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,6 +24,15 @@ jobs:
       - run: python -m unittest discover -s tests -v
         env:
           QT_QPA_PLATFORM: offscreen
+      - name: Build and test Rust engine
+        run: |
+          python installer/branding.py
+          if ($LASTEXITCODE) { throw "Branding failed" }
+          rustup update stable --no-self-update
+          cargo +stable test --locked --manifest-path engine/Cargo.toml
+          if ($LASTEXITCODE) { throw "Engine tests failed" }
+          cargo +stable build --locked --release --manifest-path engine/Cargo.toml
+          if ($LASTEXITCODE) { throw "Engine build failed" }
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
@@ -31,18 +40,18 @@ jobs:
         run: |
           $v = (Get-Content VERSION -Raw).Trim()
           if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid version" }
-          python -c "from PIL import Image; Image.open('icon.png').convert('RGBA').save('installer/icon.ico', sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])"
           dotnet publish native/Desktop.csproj -c Release -r win-x64 --self-contained true -o dist/native
           if ($LASTEXITCODE -ne 0) { throw "WinUI build failed" }
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           $bat = Join-Path $vs "VC\Auxiliary\Build\vcvars64.bat"
           cmd.exe /c "call `"$bat`" && cl /std:c++17 /EHsc /O2 /MT /LD native\DesktopExtras.cpp /link /OUT:dist\native\DesktopExtras.dll"
           if ($LASTEXITCODE -ne 0) { throw "Shell extensions failed" }
-          pyinstaller --noconfirm --clean --windowed --name AutoPostEngine --icon installer/icon.ico --add-data "VERSION;." --collect-all yt_dlp --collect-all selenium main.py
+          pyinstaller --noconfirm --clean --console --exclude-module PySide6 --exclude-module tkinter --copy-metadata yt-dlp --name AutoPostEngine --icon installer/icon.ico --add-data "VERSION;." --collect-all yt_dlp --collect-all selenium media_service.py
           if ($LASTEXITCODE -ne 0) { throw "Packaging failed" }
-          Rename-Item dist/AutoPostEngine/AutoPostEngine.exe Engine.exe
+          Rename-Item dist/AutoPostEngine/AutoPostEngine.exe Media.exe
+          Copy-Item engine/target/release/Engine.exe dist/AutoPostEngine/Engine.exe
           Get-ChildItem dist/native -Recurse -Filter *.pdb | Remove-Item
-          Copy-Item icon.png,VERSION dist/native/
+          Copy-Item dist/icon.png,VERSION dist/native/
           Copy-Item installer/icon.ico dist/native/app.ico
           New-Item -ItemType Directory -Force -Path dist/AutoPostEngine/bin | Out-Null
           Copy-Item bin/ffmpeg.exe,bin/ffprobe.exe dist/AutoPostEngine/bin/
@@ -74,7 +83,7 @@ jobs:
           Remove-Item "dist/AutoPostEngine-$v-TestUpdate.exe"
           Write-Host "Update bytes $((Get-Item dist/AutoPostEngine-$v-Update.exe).Length)"
           if ((Get-FileHash dist/smoke/AutoPostEngine.exe).Hash -ne (Get-FileHash dist/native/AutoPostEngine.exe).Hash) { throw "Wrong desktop runtime" }
-          foreach ($file in @('Engine.exe','bin/ffmpeg.exe','bin/ffprobe.exe')) {
+          foreach ($file in @('Engine.exe','Media.exe','bin/ffmpeg.exe','bin/ffprobe.exe')) {
             if ((Get-FileHash "dist/smoke/$file").Hash -ne (Get-FileHash "dist/AutoPostEngine/$file").Hash) { throw "Wrong file: $file" }
           }
           Get-Item "dist/AutoPostEngine-$v-Setup.exe" | ForEach-Object { Write-Host "Setup bytes $($_.Length)" }
@@ -88,6 +97,10 @@ jobs:
             Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-3)} -ErrorAction SilentlyContinue | Where-Object Message -match 'AutoPostEngine|Engine.exe' | Select-Object -First 4 -ExpandProperty Message
             throw "Packaged app could not open all seven native screens"
           }
+      - name: Test packaged worker recovery and video processing
+        run: |
+          python tests/engine_smoke.py dist/smoke
+          if ($LASTEXITCODE) { throw "Packaged media integration failed" }
       - name: Verify uninstall and preserved data
         run: |
           $v = (Get-Content VERSION -Raw).Trim()
@@ -101,7 +114,7 @@ jobs:
             $marker.Dispose()
           }
           if (!$remove.WaitForExit(90000)) { throw "Uninstaller timed out" }
-          if ($remove.ExitCode -ne 0 -or (Test-Path dist/smoke/AutoPostEngine.exe) -or (Test-Path dist/smoke/Engine.exe) -or !(Test-Path dist/smoke/calendar.db)) { throw "Uninstall or data retention check failed" }
+          if ($remove.ExitCode -ne 0 -or (Test-Path dist/smoke/AutoPostEngine.exe) -or (Test-Path dist/smoke/Engine.exe) -or (Test-Path dist/smoke/Media.exe) -or !(Test-Path dist/smoke/calendar.db)) { throw "Uninstall or data retention check failed" }
           Move-Item "dist/AutoPostEngine-$v-Setup.exe" dist/Setup.exe
           Move-Item "dist/AutoPostEngine-$v-Update.exe" dist/Update.exe
           if ((Get-Item dist/Update.exe).Length -ge (Get-Item dist/Setup.exe).Length) { throw "Invalid incremental installer" }

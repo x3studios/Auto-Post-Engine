@@ -5,6 +5,7 @@
 #define _UNICODE
 #include <windows.h>
 #include <commctrl.h>
+#include <shellapi.h>
 #include <shobjidl.h>
 #include <objectarray.h>
 #include <initguid.h>
@@ -80,6 +81,22 @@ extern "C" __declspec(dllexport) void MinimumSize(HWND hwnd,int* width,int* heig
         if(*height>work.bottom-work.top)*height=work.bottom-work.top;
     }
 }
+static NOTIFYICONDATAW tray{};
+static UINT taskbarCreated;
+static bool trayReady=false;
+static bool addTray(HWND hwnd){
+    tray.cbSize=sizeof(tray);tray.hWnd=hwnd;tray.uID=1;
+    tray.uFlags=NIF_ICON|NIF_TIP|NIF_MESSAGE;
+    tray.uCallbackMessage=WM_APP+753;
+    wcscpy_s(tray.szTip,L"Auto Post Engine");
+    wchar_t exe[MAX_PATH]={};
+    GetModuleFileNameW(nullptr,exe,MAX_PATH);
+    tray.hIcon=ExtractIconW(GetModuleHandleW(nullptr),exe,0);
+    trayReady=Shell_NotifyIconW(NIM_ADD,&tray)!=FALSE;
+    if(tray.hIcon)DestroyIcon(tray.hIcon);
+    return trayReady;
+}
+extern "C" __declspec(dllexport) BOOL HasTray(){return trayReady;}
 static LRESULT CALLBACK DeskProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data){
     if(msg==WM_GETMINMAXINFO&&!miniMode){
         auto result=DefSubclassProc(hwnd,msg,wp,lp);
@@ -91,12 +108,28 @@ static LRESULT CALLBACK DeskProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR
         return result;
     }
     auto cb=reinterpret_cast<Callback>(data);
+    if(msg==taskbarCreated)addTray(hwnd);
+    if(msg==WM_APP+753){
+        if(lp==WM_LBUTTONUP)cb(0);
+        if(lp==WM_RBUTTONUP){
+            auto menu=CreatePopupMenu();
+            AppendMenuW(menu,MF_STRING,1,L"Open Auto Post Engine");
+            AppendMenuW(menu,MF_STRING,2,L"Pause or resume");
+            AppendMenuW(menu,MF_STRING,3,L"Stop batch");
+            AppendMenuW(menu,MF_STRING,4,L"Exit");
+            POINT pt;GetCursorPos(&pt);SetForegroundWindow(hwnd);
+            auto item=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,hwnd,nullptr);
+            DestroyMenu(menu);
+            if(item)cb(item-1);
+        }
+        return 0;
+    }
     if(msg==taskReady){added=false;TaskButtons(hwnd,lastState<0?0:lastState);}
     if(msg==WM_HOTKEY&&wp==hot){cb(0);return 0;}
     if(msg==WM_COMMAND&&HIWORD(wp)==THBN_CLICKED){
         if(LOWORD(wp)==501||LOWORD(wp)==502){cb(LOWORD(wp)-500);return 0;}
     }
-    if(msg==WM_NCDESTROY){UnregisterHotKey(hwnd,hot);RemoveWindowSubclass(hwnd,DeskProc,id);}
+    if(msg==WM_NCDESTROY){Shell_NotifyIconW(NIM_DELETE,&tray);UnregisterHotKey(hwnd,hot);RemoveWindowSubclass(hwnd,DeskProc,id);}
     return DefSubclassProc(hwnd,msg,wp,lp);
 }
 extern "C" __declspec(dllexport) BOOL Hotkey(HWND hwnd,BOOL enable){
@@ -104,6 +137,7 @@ extern "C" __declspec(dllexport) BOOL Hotkey(HWND hwnd,BOOL enable){
     return !enable||RegisterHotKey(hwnd,hot,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,'P');
 }
 extern "C" __declspec(dllexport) void ConnectDesktop(HWND hwnd,Callback cb){
+    taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");addTray(hwnd);
     taskReady=RegisterWindowMessage(L"TaskbarButtonCreated");
     SetWindowSubclass(hwnd,DeskProc,1,reinterpret_cast<DWORD_PTR>(cb));
 }
